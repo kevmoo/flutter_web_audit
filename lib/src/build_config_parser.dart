@@ -111,30 +111,36 @@ class BuildConfigParser {
 
   static String? _sliceBalancedObject(String input, int start) {
     var depth = 0;
-    var inString = false;
-    var escaped = false;
-    for (var i = start; i < input.length; i++) {
+    var i = start;
+    while (i < input.length) {
       final code = input.codeUnitAt(i);
-      if (inString) {
-        if (escaped) {
-          escaped = false;
-        } else if (code == 0x5c) {
-          escaped = true;
-        } else if (code == 0x22) {
-          inString = false;
-        }
+      if (code == 0x22) {
+        i = _skipJsonString(input, i + 1);
         continue;
       }
-      if (code == 0x22) {
-        inString = true;
-      } else if (code == 0x7b) {
+      if (code == 0x7b) {
         depth++;
       } else if (code == 0x7d) {
         depth--;
         if (depth == 0) return input.substring(start, i + 1);
       }
+      i++;
     }
     return null;
+  }
+
+  static int _skipJsonString(String input, int start) {
+    var i = start;
+    while (i < input.length) {
+      final code = input.codeUnitAt(i);
+      if (code == 0x5c) {
+        i += 2;
+        continue;
+      }
+      if (code == 0x22) return i + 1;
+      i++;
+    }
+    return input.length;
   }
 
   static List<Map<String, Object?>> _extractBuilds(

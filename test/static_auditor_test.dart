@@ -101,7 +101,7 @@ _flutter.buildConfig = {
 
     test('flags unstripped Custom(name), embedded base64 TTF, reachable '
         'source map, missing COOP/COEP, and heavy fonts', () async {
-      final ttfBase64 = 'AAEAAA${'A' * 4100}';
+      final ttfBase64 = 'AAEAAA${'Ab+/' * 1022}==';
       final wasmBytes = _buildSyntheticWasm(
         includeJsStringImport: false,
         includeJsTagImport: true,
@@ -198,6 +198,105 @@ _flutter.buildConfig = {
         isFalse,
       );
     });
+
+    test('fails with HTTP-01 and needsTier1WrapperResolution=false on 404 '
+        'landing URL', () async {
+      server = (await HttpServer.bind(InternetAddress.loopbackIPv4, 0))
+        ..listen((HttpRequest req) async {
+          req.response
+            ..statusCode = 404
+            ..headers.set('content-type', 'text/html; charset=utf-8')
+            ..write('<html><body>Not Found</body></html>');
+          await req.response.close();
+        });
+
+      final auditor = StaticAuditor(allowPrivateIps: true);
+      addTearDown(auditor.close);
+
+      final report = await auditor.audit(
+        'http://127.0.0.1:${server.port}/missing-page',
+      );
+      expect(report.hasFailures, isTrue);
+      expect(report.needsTier1WrapperResolution, isFalse);
+      expect(
+        report.findings.any(
+          (AuditFinding f) =>
+              f.id == 'HTTP-01' && f.severity == FindingSeverity.fail,
+        ),
+        isTrue,
+      );
+    });
+
+    test('reconciles Brotli-only compression, emits HD-02 under COOP/COEP, '
+        'reports true identity decoded_bytes on engine Wasm, and ignores HTML '
+        'font fallbacks', () async {
+      final rleTable = ('1eA63W95E95G92R95F95O95Rb25C63H95Tc25Ch63H92Sa' * 1773)
+          .substring(0, 81551);
+      final wasmBytes = _buildSyntheticWasm(
+        includeJsStringImport: true,
+        strippedModuleNameStub: true,
+        importedStrings: <String>[rleTable],
+      );
+      const bootstrap = '''
+_flutter.buildConfig = {
+  "engineRevision": "abc123",
+  "builds": [
+    {
+      "compileTarget": "dart2wasm",
+      "renderer": "skwasm",
+      "mainWasmPath": "main.dart.5f77f974.wasm",
+      "jsSupportRuntimePath": "main.dart.db41cfdb.mjs"
+    }
+  ],
+  "fontManifest": "FontManifest.e5f60718.json"
+};
+_flutter.loader.load({config: {forceSingleThreadedSkwasm: true}});
+''';
+
+      server = await _startFixtureServer(
+        wasmBytes: wasmBytes,
+        bootstrapJs: bootstrap,
+        hashed: true,
+        coopCoep: true,
+        exposeSourceMap: false,
+        brotliOnly: true,
+        serveEngineRuntimes: true,
+        htmlFallbackFonts: true,
+      );
+
+      final auditor = StaticAuditor(allowPrivateIps: true);
+      addTearDown(auditor.close);
+
+      final report = await auditor.audit('http://127.0.0.1:${server.port}/');
+      expect(
+        report.findings.where((AuditFinding f) => f.id == 'WI-01'),
+        isEmpty,
+      );
+      expect(
+        report.findings.where((AuditFinding f) => f.id == 'WI-05'),
+        isEmpty,
+      );
+      expect(
+        report.findings.where((AuditFinding f) => f.id == 'C-01'),
+        isEmpty,
+      );
+      expect(report.findings.any((AuditFinding f) => f.id == 'HD-02'), isTrue);
+      expect(report.findings.any((AuditFinding f) => f.id == 'SZ-02'), isTrue);
+
+      final skwasmEntry = report.payloadSizes.firstWhere(
+        (PayloadSizeEntry e) => e.path == 'canvaskit/skwasm.wasm',
+      );
+      expect(skwasmEntry.decodedBytes, 4096);
+      expect(skwasmEntry.brotliWireBytes, 1024);
+
+      final canvaskitEntry = report.payloadSizes.firstWhere(
+        (PayloadSizeEntry e) => e.path == 'canvaskit/canvaskit.wasm',
+      );
+      expect(canvaskitEntry.decodedBytes, 8192);
+      expect(canvaskitEntry.brotliWireBytes, isNull);
+      expect(report.fontAudit?.probedFontCount, 0);
+      expect(report.fontAudit?.totalBrotliBytes, 0);
+    });
   });
 }
 
@@ -208,6 +307,9 @@ Future<HttpServer> _startFixtureServer({
   required bool coopCoep,
   required bool exposeSourceMap,
   int fontCount = 1,
+  bool brotliOnly = false,
+  bool serveEngineRuntimes = false,
+  bool htmlFallbackFonts = false,
 }) async {
   final fontEntries = <Map<String, Object>>[
     for (var i = 0; i < fontCount; i++)
@@ -260,14 +362,42 @@ Future<HttpServer> _startFixtureServer({
         ..set('cache-control', 'max-age=0, must-revalidate');
       req.response.write(bootstrapJs);
     } else if (path == wasmPath) {
-      _writeCompressed(req, wasmBytes, 'application/wasm', cacheHeader);
+      _writeCompressed(
+        req,
+        wasmBytes,
+        'application/wasm',
+        cacheHeader,
+        brotliOnly: brotliOnly,
+      );
     } else if (path == mjsPath || path == jsPath) {
       _writeCompressed(
         req,
         utf8.encode('export const ok = 1; // ${'x' * 2048}'),
         'text/javascript',
         cacheHeader,
+        brotliOnly: brotliOnly,
       );
+    } else if (serveEngineRuntimes && path == '/canvaskit/skwasm.wasm') {
+      final accept = (req.headers.value('accept-encoding') ?? '').toLowerCase();
+      req.response.headers.set('content-type', 'application/wasm');
+      if (req.method == 'HEAD') {
+        req.response.headers.contentLength = accept.contains('gzip')
+            ? 1500
+            : 4096;
+        if (accept.contains('gzip')) {
+          req.response.headers.set('content-encoding', 'gzip');
+        }
+      } else {
+        req.response.headers.set('content-encoding', 'br');
+        req.response.add(Uint8List(1024));
+      }
+    } else if (serveEngineRuntimes && path == '/canvaskit/canvaskit.wasm') {
+      req.response.headers.set('content-type', 'application/wasm');
+      if (req.method == 'HEAD') {
+        req.response.headers.contentLength = 8192;
+      } else {
+        req.response.add(Uint8List(8192));
+      }
     } else if (path == assetManifestPath) {
       req.response.headers
         ..set('content-type', 'application/json')
@@ -279,10 +409,15 @@ Future<HttpServer> _startFixtureServer({
         ..set('cache-control', cacheHeader);
       req.response.write(fontManifestJson);
     } else if (path.startsWith('/assets/fonts/font_')) {
-      req.response.headers
-        ..set('content-type', 'font/ttf')
-        ..set('cache-control', cacheHeader);
-      req.response.add(Uint8List(2048));
+      if (htmlFallbackFonts) {
+        req.response.headers.set('content-type', 'text/html; charset=utf-8');
+        req.response.write('<html>SPA fallback</html>');
+      } else {
+        req.response.headers
+          ..set('content-type', 'font/ttf')
+          ..set('cache-control', cacheHeader);
+        req.response.add(Uint8List(2048));
+      }
     } else if (exposeSourceMap && path.endsWith('.wasm.map')) {
       req.response.headers
         ..set('content-type', 'application/json')
@@ -301,14 +436,15 @@ void _writeCompressed(
   HttpRequest req,
   List<int> rawBytes,
   String contentType,
-  String cacheControl,
-) {
+  String cacheControl, {
+  bool brotliOnly = false,
+}) {
   final accept = (req.headers.value('accept-encoding') ?? '').toLowerCase();
   req.response.headers
     ..set('content-type', contentType)
     ..set('cache-control', cacheControl)
     ..set('vary', 'Accept-Encoding');
-  if (accept.contains('gzip')) {
+  if (!brotliOnly && accept.contains('gzip')) {
     req.response.headers.set('content-encoding', 'gzip');
     req.response.add(gzip.encode(rawBytes));
   } else if (accept.contains('br')) {
@@ -323,6 +459,7 @@ Uint8List _buildSyntheticWasm({
   required bool includeJsStringImport,
   bool includeJsTagImport = false,
   int nameSectionBytes = 0,
+  bool strippedModuleNameStub = false,
   String? sourceMappingUrl,
   List<String> importedStrings = const <String>[],
 }) {
@@ -364,7 +501,12 @@ Uint8List _buildSyntheticWasm({
     _writeSection(out, 2, payload.takeBytes());
   }
 
-  if (nameSectionBytes > 0) {
+  if (strippedModuleNameStub) {
+    final payload = BytesBuilder()
+      ..add(_encodeNameBytes('name'))
+      ..add(const <int>[0x00, 0x02, 0x01, 0x4D]);
+    _writeSection(out, 0, payload.takeBytes());
+  } else if (nameSectionBytes > 0) {
     final payload = BytesBuilder()
       ..add(_encodeNameBytes('name'))
       ..add(Uint8List(nameSectionBytes));

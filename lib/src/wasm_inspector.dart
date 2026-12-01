@@ -408,7 +408,9 @@ class _WasmParser {
     final name = reader.readUtf8Name();
     if (name == 'name') {
       _addSectionBytes('Custom(name)', sectionSize);
-      _unstrippedNameSectionBytes += sectionSize;
+      if (!_isStrippedModuleNameStub(reader)) {
+        _unstrippedNameSectionBytes += sectionSize;
+      }
       return;
     }
     if (name == 'sourceMappingURL') {
@@ -420,6 +422,18 @@ class _WasmParser {
       return;
     }
     _addSectionBytes(_otherCustomSectionKey(name), sectionSize);
+  }
+
+  static bool _isStrippedModuleNameStub(_WasmReader reader) {
+    if (reader.isAtEnd) return true;
+    try {
+      final subsectionId = reader.readByte();
+      if (subsectionId != 0x00) return false;
+      final subSize = reader.readU32();
+      return subSize < 256 && subSize == reader.remaining;
+    } on _WasmParseError {
+      return false;
+    }
   }
 
   String _otherCustomSectionKey(String name) {
@@ -693,7 +707,7 @@ class _BloatTracker {
       final runEnd = _scanBase64RunEnd(text, index);
       final runLength = runEnd - index;
       if (runLength >= _minBase64Length &&
-          _containsAsciiAlnum(text, index, runEnd)) {
+          _isLikelyBase64Blob(text, index, runEnd)) {
         matchedBytes += runLength;
         _recordBase64Blob(text.substring(index, runEnd));
       }
@@ -799,17 +813,49 @@ bool _isBase64BodyChar(int cu) =>
     cu == 0x2D ||
     cu == 0x5F;
 
-bool _containsAsciiAlnum(String text, int start, int end) {
-  final checkEnd = end < start + 64 ? end : start + 64;
-  for (var i = start; i < checkEnd; i++) {
-    final cu = text.codeUnitAt(i);
-    if ((cu >= 0x41 && cu <= 0x5A) ||
-        (cu >= 0x61 && cu <= 0x7A) ||
-        (cu >= 0x30 && cu <= 0x39)) {
+bool _isLikelyBase64Blob(String text, int start, int end) {
+  final length = end - start;
+  final hasPadding = text.codeUnitAt(end - 1) == 0x3D;
+  if (hasPadding ? length % 4 != 0 : length % 4 == 1) {
+    return false;
+  }
+  return _hasBase64CharacterMix(text, start, end, hasPadding: hasPadding);
+}
+
+const int _b64Upper = 1 << 0;
+const int _b64Lower = 1 << 1;
+const int _b64Digit = 1 << 2;
+const int _b64StdSym = 1 << 3;
+const int _b64UrlSym = 1 << 4;
+const int _b64AlnumMask = _b64Upper | _b64Lower | _b64Digit;
+
+bool _hasBase64CharacterMix(
+  String text,
+  int start,
+  int end, {
+  required bool hasPadding,
+}) {
+  var flags = hasPadding ? _b64StdSym : 0;
+  for (var i = start; i < end; i++) {
+    flags |= _base64CharFlag(text.codeUnitAt(i));
+    if ((flags & _b64StdSym) != 0 && (flags & _b64AlnumMask) != 0) {
+      return true;
+    }
+    if ((flags & (_b64UrlSym | _b64AlnumMask)) ==
+        (_b64UrlSym | _b64AlnumMask)) {
       return true;
     }
   }
   return false;
+}
+
+int _base64CharFlag(int cu) {
+  if (cu >= 0x41 && cu <= 0x5A) return _b64Upper;
+  if (cu >= 0x61 && cu <= 0x7A) return _b64Lower;
+  if (cu >= 0x30 && cu <= 0x39) return _b64Digit;
+  if (cu == 0x2B || cu == 0x2F) return _b64StdSym;
+  if (cu == 0x2D || cu == 0x5F) return _b64UrlSym;
+  return 0;
 }
 
 bool _isSvgPathString(String text) {

@@ -202,9 +202,9 @@ void main() {
   group('WasmInspector bloat detection (Import and Data sections)', () {
     test('detects base64 blobs, embedded TTF/OTF headers, SVG paths, and '
         'grammar/locale clusters across Import and Data', () {
-      final ttfBase64 = 'AAEAAA${'A' * 4088}==';
-      final otfDataUri = 'data:font/otf;base64,T1RUT${'B' * 4100}';
-      final genericBase64 = 'C' * 4200;
+      final ttfBase64 = 'AAEAAA${'Ab+/' * 1022}==';
+      final otfDataUri = 'data:font/otf;base64,T1RUT${'B+C/' * 1025}B==';
+      final genericBase64 = 'C+D/' * 1050;
       const svgDirect =
           'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2z';
       const svgAttr =
@@ -274,7 +274,7 @@ void main() {
       expect(bloat.base64BlobCount, 3);
       expect(
         bloat.base64BlobBytes,
-        ttfBase64.length + ('T1RUT'.length + 4100) + genericBase64.length,
+        ttfBase64.length + ('T1RUT'.length + 4100 + 3) + genericBase64.length,
       );
       expect(bloat.embeddedTtfCount, 2);
       expect(bloat.svgPathCount, 2);
@@ -285,8 +285,34 @@ void main() {
       expect(bloat.grammarClusterCount, 3);
       expect(bloat.topSamples.length, 5);
       expect(bloat.topSamples.first, startsWith('[base64 4200B]'));
-      expect(bloat.topSamples[1], startsWith('[base64/ttf 4105B]'));
+      expect(bloat.topSamples[1], startsWith('[base64/ttf 4108B]'));
       expect(bloat.topSamples[2], startsWith('[base64/ttf 4096B]'));
+    });
+
+    test('ignores 9-byte stripped Custom(name) module-name stub and '
+        'pure-alphanumeric Unicode RLE tables', () {
+      // Exact dart2wasm stripped Custom(name) payload: subsection 0x00 ("M").
+      final strippedNameSection = _customSection('name', <int>[
+        0x00,
+        0x02,
+        0x01,
+        0x4D,
+      ]);
+      // Mimics Flutter's 81,551-byte pure-alphanumeric Unicode RLE table.
+      final rleTable = ('1eA63W95E95G92R95F95O95Rb25C63H95Tc25Ch63H92Sa' * 1773)
+          .substring(0, 81551);
+      final bytes = _buildModule(<List<int>>[
+        _importSection(<List<int>>[_stringConstantImport(rleTable)]),
+        strippedNameSection,
+      ]);
+
+      final result = WasmInspector.inspect(bytes);
+      expect(result.valid, isTrue);
+      expect(result.sectionBytes['Custom(name)'], 9);
+      expect(result.unstrippedNameSectionBytes, 0);
+      expect(result.stringBloat.base64BlobCount, 0);
+      expect(result.stringBloat.embeddedTtfCount, 0);
+      expect(result.stringBloat.topSamples, isEmpty);
     });
 
     test('caps topSamples at 5 and ignores normal prose, short base64, and '

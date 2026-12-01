@@ -120,15 +120,20 @@ class WrapperDetector {
     'facebook.com/tr',
   ];
 
+  static final RegExp _htmlCommentPattern = RegExp(r'<!--[\s\S]*?-->');
+
   static WrapperDetectionResult detect(String html) {
-    final hasBootstrap = _bootstrapPattern.hasMatch(html);
-    final hasFlutterJs = _flutterJsPattern.hasMatch(html);
-    final hasBuildConfig = _buildConfigPattern.hasMatch(html);
-    final rewrittenScripts = _rocketLoaderTypePattern.allMatches(html).length;
+    final cleaned = html.replaceAll(_htmlCommentPattern, '');
+    final hasBootstrap = _bootstrapPattern.hasMatch(cleaned);
+    final hasFlutterJs = _flutterJsPattern.hasMatch(cleaned);
+    final hasBuildConfig = _buildConfigPattern.hasMatch(cleaned);
+    final rewrittenScripts = _rocketLoaderTypePattern
+        .allMatches(cleaned)
+        .length;
     final hasRocketLoader =
-        _rocketLoaderScriptPattern.hasMatch(html) || rewrittenScripts > 0;
-    final iframes = _extractIframes(html);
-    final spaHint = _detectSpaShellHint(html);
+        _rocketLoaderScriptPattern.hasMatch(cleaned) || rewrittenScripts > 0;
+    final iframes = _extractIframes(cleaned);
+    final spaHint = _detectSpaShellHint(cleaned);
     final hasFlutter = hasBootstrap || hasFlutterJs || hasBuildConfig;
 
     final kind = _classifyKind(

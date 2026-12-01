@@ -80,11 +80,22 @@ void main() {
     });
 
     test('classifies unrecognized non-Flutter HTML as unknown requiring '
-        'Tier 1 resolution', () {
-      const html = '<!DOCTYPE html><html><body><h1>Hello</h1></body></html>';
+        'Tier 1 resolution and ignores HTML comments', () {
+      const html = '''
+<!DOCTYPE html>
+<html>
+<body>
+  <!-- <script src="flutter_bootstrap.js"></script> -->
+  <!-- <iframe src="https://app.example/commented" inert></iframe> -->
+  <h1>Hello</h1>
+</body>
+</html>
+''';
       final result = WrapperDetector.detect(html);
       expect(result.kind, WrapperKind.unknown);
       expect(result.needsTier1WrapperResolution, isTrue);
+      expect(result.hasFlutterBootstrap, isFalse);
+      expect(result.iframes, isEmpty);
     });
   });
 }

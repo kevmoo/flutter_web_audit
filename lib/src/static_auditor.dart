@@ -50,10 +50,14 @@ class StaticAuditor {
   Future<StaticAuditReport> audit(String rawUrl) async {
     final targetUri = _parseTargetUri(rawUrl);
     final landingResp = await _fetcher.fetchDecoded(targetUri);
-    final baseUri = _directoryBaseUri(landingResp.finalUri);
-    final wrapper = WrapperDetector.detect(landingResp.body);
     final findings = <AuditFinding>[];
 
+    if (landingResp.statusCode >= 400) {
+      return _httpErrorReport(rawUrl, landingResp, findings);
+    }
+
+    final baseUri = _directoryBaseUri(landingResp.finalUri);
+    final wrapper = WrapperDetector.detect(landingResp.body);
     _recordWrapperFindings(wrapper, findings);
 
     if (wrapper.needsTier1WrapperResolution) {
@@ -86,11 +90,6 @@ class StaticAuditor {
       landingResp.headers,
       checkReport.detectedPlatform,
     );
-    _translateUrlCheckFindings(
-      checkReport: checkReport,
-      usesContentHash: usesContentHash,
-      findings: findings,
-    );
 
     final bootstrapBody = artifacts?.bootstrapResponse?.body ?? '';
     final parsedInitial = BuildConfigParser.parse(
@@ -115,8 +114,6 @@ class StaticAuditor {
             hasPrecacheManifest: artifacts?.hasPrecacheManifest ?? false,
           );
 
-    _recordBuildAndHeaderFindings(parsed.summary, headers, findings);
-
     final wasmResp = await _loadOptionalArtifact(
       baseUri: baseUri,
       relPath: parsed.mainWasmPath,
@@ -136,6 +133,14 @@ class StaticAuditor {
       jsResp: jsResp,
       findings: findings,
     );
+
+    _translateUrlCheckFindings(
+      checkReport: checkReport,
+      usesContentHash: usesContentHash,
+      payloadSizes: payloadSizes,
+      findings: findings,
+    );
+    _recordBuildAndHeaderFindings(parsed.summary, headers, findings);
 
     final wasmInspection = _inspectWasm(wasmResp?.bodyBytes, findings);
     final fontAudit = await _auditFonts(
@@ -168,6 +173,39 @@ class StaticAuditor {
       wasmInspection: wasmInspection,
       fontAudit: fontAudit,
       sourceMaps: sourceMaps,
+      findings: findings,
+    );
+  }
+
+  static StaticAuditReport _httpErrorReport(
+    String rawUrl,
+    FetchedResponse landingResp,
+    List<AuditFinding> findings,
+  ) {
+    final headers = _buildSecurityHeaders(
+      landingResp.headers,
+      _detectPlatformFromHeaders(landingResp.headers),
+    );
+    findings.add(
+      AuditFinding(
+        id: 'HTTP-01',
+        severity: FindingSeverity.fail,
+        owner: FindingOwner.app,
+        category: 'http',
+        title: 'Landing URL returned HTTP ${landingResp.statusCode}',
+        detail:
+            '${landingResp.finalUri} responded with HTTP '
+            '${landingResp.statusCode}.',
+        remediation:
+            'Verify the target URL path and server routing configuration.',
+      ),
+    );
+    return StaticAuditReport(
+      url: rawUrl,
+      finalUrl: landingResp.finalUri.toString(),
+      wrapperKind: WrapperKind.unknown.wireName,
+      needsTier1WrapperResolution: false,
+      headers: headers,
       findings: findings,
     );
   }
@@ -306,45 +344,21 @@ class StaticAuditor {
   void _translateUrlCheckFindings({
     required CheckReport checkReport,
     required bool usesContentHash,
+    required List<PayloadSizeEntry> payloadSizes,
     required List<AuditFinding> findings,
   }) {
     if (!usesContentHash) {
-      findings.add(
-        AuditFinding(
-          id: 'CH-01',
-          severity: strictContentHash
-              ? FindingSeverity.fail
-              : FindingSeverity.info,
-          owner: FindingOwner.app,
-          category: 'caching',
-          title: 'Build does not use --web-content-hash',
-          detail:
-              'Entrypoints use unhashed filenames without '
-              'precache_manifest.json.',
-          remediation:
-              'Build with "flutter build web --wasm --web-content-hash" for '
-              'immutable 1-year asset caching.',
-        ),
-      );
+      findings.add(_buildUnhashedAdvisory());
     }
-
-    var okCount = 0;
-    for (final f in checkReport.findings) {
-      if (f.severity == Severity.ok) {
-        okCount++;
-        if (f.ruleId == 'W-01') {
-          findings.add(_toAuditFinding(f, FindingSeverity.ok));
-        }
-        continue;
-      }
-      final mappedSeverity = _resolveCacheFindingSeverity(
-        f,
-        usesContentHash: usesContentHash,
-      );
-      findings.add(_toAuditFinding(f, mappedSeverity));
-    }
-
-    if (okCount > 0 && !checkReport.hasFailures) {
+    final compressedPaths = _compressedArtifactPaths(payloadSizes);
+    final collected = _collectCacheFindings(
+      checkFindings: checkReport.findings,
+      usesContentHash: usesContentHash,
+      compressedPaths: compressedPaths,
+      findings: findings,
+    );
+    _appendGroupedCacheFindings(collected.grouped, findings);
+    if (collected.okCount > 0 && !checkReport.hasFailures) {
       findings.add(
         AuditFinding(
           id: 'CH-OK',
@@ -352,7 +366,80 @@ class StaticAuditor {
           owner: FindingOwner.app,
           category: 'caching',
           title: 'HTTP caching checks passed',
-          detail: '$okCount caching/MIME/compression probes passed.',
+          detail:
+              '${collected.okCount} caching/MIME/compression probes passed.',
+        ),
+      );
+    }
+  }
+
+  AuditFinding _buildUnhashedAdvisory() => AuditFinding(
+    id: 'CH-01',
+    severity: strictContentHash ? FindingSeverity.fail : FindingSeverity.info,
+    owner: FindingOwner.app,
+    category: 'caching',
+    title: 'Build does not use --web-content-hash',
+    detail:
+        'Entrypoints use unhashed filenames without precache_manifest.json.',
+    remediation:
+        'Build with "flutter build web --wasm --web-content-hash" for '
+        'immutable 1-year asset caching.',
+  );
+
+  static Set<String> _compressedArtifactPaths(
+    List<PayloadSizeEntry> payloadSizes,
+  ) => <String>{
+    for (final entry in payloadSizes)
+      if (_hasCompressedEncoding(entry.brotliEncoding)) entry.path,
+  };
+
+  ({Map<(String, FindingSeverity), List<CheckFinding>> grouped, int okCount})
+  _collectCacheFindings({
+    required List<CheckFinding> checkFindings,
+    required bool usesContentHash,
+    required Set<String> compressedPaths,
+    required List<AuditFinding> findings,
+  }) {
+    final grouped = <(String, FindingSeverity), List<CheckFinding>>{};
+    var okCount = 0;
+    for (final f in checkFindings) {
+      if (f.severity == Severity.ok) {
+        okCount++;
+        if (f.ruleId == 'W-01') {
+          findings.add(_toAuditFinding(f, FindingSeverity.ok));
+        }
+        continue;
+      }
+      if (f.ruleId == 'C-01' && compressedPaths.contains(f.path)) continue;
+      final sev = _resolveCacheFindingSeverity(
+        f,
+        usesContentHash: usesContentHash,
+      );
+      grouped.putIfAbsent((f.ruleId, sev), () => <CheckFinding>[]).add(f);
+    }
+    return (grouped: grouped, okCount: okCount);
+  }
+
+  static void _appendGroupedCacheFindings(
+    Map<(String, FindingSeverity), List<CheckFinding>> grouped,
+    List<AuditFinding> findings,
+  ) {
+    for (final entry in grouped.entries) {
+      final (ruleId, severity) = entry.key;
+      final group = entry.value;
+      if (group.length == 1) {
+        findings.add(_toAuditFinding(group.first, severity));
+        continue;
+      }
+      final paths = group.map((CheckFinding f) => f.path).toSet().toList();
+      findings.add(
+        AuditFinding(
+          id: ruleId,
+          severity: severity,
+          owner: FindingOwner.app,
+          category: 'caching',
+          title: '$ruleId (${paths.length} paths)',
+          detail: '${paths.join(', ')}: ${group.first.message}',
         ),
       );
     }
@@ -391,32 +478,8 @@ class StaticAuditor {
     SecurityHeadersSummary headers,
     List<AuditFinding> findings,
   ) {
-    final usesSkwasm = config.renderers.contains('skwasm');
-    if (config.hasDart2Wasm && usesSkwasm && !headers.crossOriginIsolated) {
-      findings.add(
-        AuditFinding(
-          id: config.forceSingleThreadedSkwasm ? 'HD-02' : 'HD-01',
-          severity: config.forceSingleThreadedSkwasm
-              ? FindingSeverity.info
-              : FindingSeverity.warn,
-          owner: FindingOwner.app,
-          category: 'headers',
-          title: config.forceSingleThreadedSkwasm
-              ? 'Skwasm forced to single-threaded mode'
-              : 'Missing COOP/COEP headers for multi-threaded Skwasm',
-          detail: config.forceSingleThreadedSkwasm
-              ? 'forceSingleThreadedSkwasm is enabled; Skwasm runs on the main '
-                    'thread without SharedArrayBuffer.'
-              : 'COOP="${headers.coop ?? 'missing'}", '
-                    'COEP="${headers.coep ?? 'missing'}". Skwasm falls back '
-                    'to single-threaded rendering.',
-          remediation: config.forceSingleThreadedSkwasm
-              ? null
-              : 'Serve "Cross-Origin-Opener-Policy: same-origin" and '
-                    '"Cross-Origin-Embedder-Policy: credentialless" (or '
-                    '"require-corp") to unlock multi-threaded Skwasm.',
-        ),
-      );
+    if (config.hasDart2Wasm && config.renderers.contains('skwasm')) {
+      _recordSkwasmThreadingFinding(config, headers, findings);
     }
 
     if (config.useLocalCanvasKit == false) {
@@ -436,6 +499,54 @@ class StaticAuditor {
         ),
       );
     }
+  }
+
+  static void _recordSkwasmThreadingFinding(
+    BuildConfigSummary config,
+    SecurityHeadersSummary headers,
+    List<AuditFinding> findings,
+  ) {
+    if (config.forceSingleThreadedSkwasm) {
+      findings.add(
+        const AuditFinding(
+          id: 'HD-02',
+          severity: FindingSeverity.info,
+          owner: FindingOwner.app,
+          category: 'headers',
+          title: 'Skwasm forced to single-threaded mode',
+          detail:
+              'forceSingleThreadedSkwasm is enabled; Skwasm runs on the main '
+              'thread without SharedArrayBuffer.',
+        ),
+      );
+      return;
+    }
+    if (headers.crossOriginIsolated) return;
+    findings.add(
+      AuditFinding(
+        id: 'HD-01',
+        severity: FindingSeverity.warn,
+        owner: FindingOwner.app,
+        category: 'headers',
+        title: 'Missing COOP/COEP headers for multi-threaded Skwasm',
+        detail:
+            'COOP="${headers.coop ?? 'missing'}", '
+            'COEP="${headers.coep ?? 'missing'}". Skwasm falls back to '
+            'single-threaded rendering.',
+        remediation:
+            'Serve "Cross-Origin-Opener-Policy: same-origin" and '
+            '"Cross-Origin-Embedder-Policy: credentialless" (or '
+            '"require-corp") to unlock multi-threaded Skwasm.',
+      ),
+    );
+  }
+
+  static bool _hasCompressedEncoding(String? encoding) {
+    if (encoding == null) return false;
+    final lower = encoding.toLowerCase();
+    return lower.contains('br') ||
+        lower.contains('gzip') ||
+        lower.contains('zstd');
   }
 
   Future<FetchedResponse?> _loadOptionalArtifact({
@@ -497,7 +608,11 @@ class StaticAuditor {
       'canvaskit/skwasm.wasm',
       'canvaskit/canvaskit.wasm',
     ]) {
-      final runtimeEntry = await _measureSelfHostedRuntime(baseUri, runtime);
+      final runtimeEntry = await _measureSelfHostedRuntime(
+        baseUri,
+        runtime,
+        findings,
+      );
       if (runtimeEntry != null) entries.add(runtimeEntry);
     }
 
@@ -519,19 +634,25 @@ class StaticAuditor {
     } on Exception {
       brotli = null;
     }
+    final hasBr =
+        brotli?.statusCode == 200 &&
+        _hasCompressedEncoding(brotli?.contentEncoding);
     return PayloadSizeEntry(
       path: relPath,
       kind: kind,
       decodedBytes: fetched.bodyBytes.length,
-      gzipWireBytes: fetched.wireBytes,
-      brotliWireBytes: brotli?.statusCode == 200 ? brotli!.wireBytes : null,
-      brotliEncoding: brotli?.contentEncoding,
+      gzipWireBytes: _hasCompressedEncoding(fetched.contentEncoding)
+          ? fetched.wireBytes
+          : null,
+      brotliWireBytes: hasBr ? brotli!.wireBytes : null,
+      brotliEncoding: hasBr ? brotli!.contentEncoding : null,
     );
   }
 
   Future<PayloadSizeEntry?> _measureSelfHostedRuntime(
     Uri baseUri,
     String relPath,
+    List<AuditFinding> findings,
   ) async {
     final uri = baseUri.resolve(relPath);
     try {
@@ -541,16 +662,53 @@ class StaticAuditor {
         return null;
       }
       final brotli = await _fetcher.measureBrotliWireBytes(uri);
-      return PayloadSizeEntry(
-        path: relPath,
-        kind: 'engine_wasm',
-        decodedBytes: headResp.contentLengthHeader,
-        brotliWireBytes: brotli.statusCode == 200 ? brotli.wireBytes : null,
-        brotliEncoding: brotli.contentEncoding,
-      );
+      return _buildRuntimeSizeEntry(relPath, headResp, brotli, findings);
     } on Exception {
       return null;
     }
+  }
+
+  static PayloadSizeEntry _buildRuntimeSizeEntry(
+    String relPath,
+    HeadResponse headResp,
+    WireSizeMeasurement brotli,
+    List<AuditFinding> findings,
+  ) {
+    final headIsIdentity = !_hasCompressedEncoding(headResp.contentEncoding);
+    final brotliOk = brotli.statusCode == 200;
+    final brotliCompressed =
+        brotliOk && _hasCompressedEncoding(brotli.contentEncoding);
+    final decodedBytes = headIsIdentity
+        ? (headResp.contentLengthHeader ??
+              (brotliOk && !brotliCompressed ? brotli.wireBytes : null))
+        : (brotliOk && !brotliCompressed ? brotli.wireBytes : null);
+
+    if (brotliOk && !brotliCompressed && brotli.wireBytes > 1024) {
+      findings.add(
+        AuditFinding(
+          id: 'SZ-02',
+          severity: FindingSeverity.warn,
+          owner: FindingOwner.app,
+          category: 'size',
+          title: 'Uncompressed self-hosted engine Wasm ($relPath)',
+          detail:
+              '$relPath (${brotli.wireBytes} bytes) served without Brotli or '
+              'Gzip Content-Encoding.',
+          remediation:
+              'Enable Brotli/Gzip compression for application/wasm responses '
+              'on the CDN or origin.',
+          impactBytes: brotli.wireBytes,
+        ),
+      );
+    }
+
+    return PayloadSizeEntry(
+      path: relPath,
+      kind: 'engine_wasm',
+      decodedBytes: decodedBytes,
+      brotliWireBytes: brotliCompressed ? brotli.wireBytes : null,
+      brotliEncoding: brotliCompressed ? brotli.contentEncoding : null,
+    );
   }
 
   static void _recordWasmSizeFindings(
@@ -838,19 +996,21 @@ class StaticAuditor {
 
     final assets = <String>{};
     var families = 0;
-    for (final item in decoded) {
-      if (item is! Map<String, Object?>) continue;
+    for (final item in decoded.whereType<Map<String, Object?>>()) {
       families++;
-      final fonts = item['fonts'];
-      if (fonts is! List<Object?>) continue;
-      for (final font in fonts.whereType<Map<String, Object?>>()) {
-        final asset = font['asset'];
-        if (asset is String && asset.trim().isNotEmpty) {
-          assets.add(asset.trim());
-        }
-      }
+      _collectFamilyAssets(item['fonts'], assets);
     }
     return (familyCount: families, assets: assets.toList());
+  }
+
+  static void _collectFamilyAssets(Object? rawFonts, Set<String> into) {
+    if (rawFonts is! List<Object?>) return;
+    for (final font in rawFonts.whereType<Map<String, Object?>>()) {
+      final asset = font['asset'];
+      if (asset is String && asset.trim().isNotEmpty) {
+        into.add(asset.trim());
+      }
+    }
   }
 
   Future<int?> _measureFontAssetBytes(Uri baseUri, String assetPath) async {
@@ -863,7 +1023,10 @@ class StaticAuditor {
         final measurement = await _fetcher.measureBrotliWireBytes(
           baseUri.resolve(rel),
         );
-        if (measurement.statusCode == 200) return measurement.wireBytes;
+        if (measurement.statusCode == 200 &&
+            !_isHtmlContentType(measurement.contentType)) {
+          return measurement.wireBytes;
+        }
       } on Exception {
         // Try fallback path or skip on network error.
       }

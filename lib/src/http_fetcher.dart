@@ -16,7 +16,8 @@ class SsrfBlockedException implements Exception {
   String toString() => 'SSRF blocked for $uri: $reason';
 }
 
-/// Thrown when an HTTP fetch fails due to timeout, byte cap, or redirect limit.
+/// Thrown when an HTTP fetch fails due to timeout, byte cap, redirect limit,
+/// or transport error.
 class HttpFetchException implements Exception {
   const HttpFetchException(this.uri, this.message);
 
@@ -62,6 +63,7 @@ class WireSizeMeasurement {
     required this.wireBytes,
     this.contentEncoding,
     this.contentLengthHeader,
+    this.contentType,
   });
 
   final int statusCode;
@@ -69,6 +71,7 @@ class WireSizeMeasurement {
   final int wireBytes;
   final String? contentEncoding;
   final int? contentLengthHeader;
+  final String? contentType;
 }
 
 /// Metadata returned by a `HEAD` request.
@@ -79,6 +82,7 @@ class HeadResponse {
     required this.headers,
     this.contentLengthHeader,
     this.contentType,
+    this.contentEncoding,
   });
 
   final int statusCode;
@@ -86,12 +90,14 @@ class HeadResponse {
   final Map<String, String> headers;
   final int? contentLengthHeader;
   final String? contentType;
+  final String? contentEncoding;
 }
 
 typedef DnsLookup = Future<List<InternetAddress>> Function(String host);
 
-/// Safe `dart:io` HTTP fetcher with SSRF guards, manual redirect validation,
-/// per-request timeouts, streaming byte caps, and Brotli wire measurement.
+/// Safe `dart:io` HTTP fetcher with SSRF guards, pinned-IP connections,
+/// manual redirect validation, total deadlines, streaming byte caps, and
+/// Brotli wire measurement.
 class HttpFetcher {
   HttpFetcher({
     this.allowPrivateIps = false,
@@ -104,6 +110,9 @@ class HttpFetcher {
        _client = client ?? (HttpClient()..autoUncompress = false),
        _ownsClient = client == null {
     _client.autoUncompress = false;
+    if (_ownsClient && !allowPrivateIps) {
+      _client.connectionFactory = _pinnedConnectionFactory;
+    }
   }
 
   final bool allowPrivateIps;
@@ -113,6 +122,8 @@ class HttpFetcher {
   final DnsLookup _lookup;
   final HttpClient _client;
   final bool _ownsClient;
+  final Map<String, InternetAddress> _pinnedAddresses =
+      <String, InternetAddress>{};
 
   static const Set<int> _redirectStatuses = <int>{301, 302, 303, 307, 308};
 
@@ -137,7 +148,11 @@ class HttpFetcher {
       uri: uri,
       headers: requestHeaders,
     );
-    final wireBytes = await _readCappedBytes(result.response, result.finalUri);
+    final wireBytes = await _readCappedBytes(
+      result.response,
+      result.finalUri,
+      result.deadline,
+    );
     final respHeaders = _flattenHeaders(result.response.headers);
     final encoding = respHeaders['content-encoding']?.toLowerCase();
     final decodedBytes = _decodeBody(wireBytes, encoding, result.finalUri);
@@ -163,7 +178,11 @@ class HttpFetcher {
       uri: uri,
       headers: const <String, String>{'accept-encoding': 'br'},
     );
-    final wireBytes = await _countCappedBytes(result.response, result.finalUri);
+    final wireBytes = await _countCappedBytes(
+      result.response,
+      result.finalUri,
+      result.deadline,
+    );
     final respHeaders = _flattenHeaders(result.response.headers);
 
     return WireSizeMeasurement(
@@ -172,17 +191,19 @@ class HttpFetcher {
       wireBytes: wireBytes,
       contentEncoding: respHeaders['content-encoding'],
       contentLengthHeader: int.tryParse(respHeaders['content-length'] ?? ''),
+      contentType: respHeaders['content-type'],
     );
   }
 
-  /// Issues a `HEAD` request to [uri] with full SSRF and redirect validation.
+  /// Issues a `HEAD` request to [uri] with `Accept-Encoding: identity` and
+  /// full SSRF and redirect validation.
   Future<HeadResponse> head(Uri uri) async {
     final result = await _sendWithRedirects(
       method: 'HEAD',
       uri: uri,
-      headers: const <String, String>{},
+      headers: const <String, String>{'accept-encoding': 'identity'},
     );
-    await result.response.drain<void>().timeout(timeout);
+    await _drainBefore(result.response, result.deadline, result.finalUri);
     final respHeaders = _flattenHeaders(result.response.headers);
 
     return HeadResponse(
@@ -191,6 +212,7 @@ class HttpFetcher {
       headers: respHeaders,
       contentLengthHeader: int.tryParse(respHeaders['content-length'] ?? ''),
       contentType: respHeaders['content-type'],
+      contentEncoding: respHeaders['content-encoding'],
     );
   }
 
@@ -199,7 +221,14 @@ class HttpFetcher {
   http.Client asHttpClient({Map<Uri, FetchedResponse>? cache}) =>
       FetcherHttpClient(this, cache: cache);
 
-  Future<({HttpClientResponse response, Uri finalUri, int redirectCount})>
+  Future<
+    ({
+      HttpClientResponse response,
+      Uri finalUri,
+      int redirectCount,
+      DateTime deadline,
+    })
+  >
   _sendWithRedirects({
     required String method,
     required Uri uri,
@@ -209,24 +238,34 @@ class HttpFetcher {
     var currentMethod = method;
 
     for (var hop = 0; hop <= maxRedirects; hop++) {
-      await validateUri(currentUri);
+      final deadline = DateTime.now().add(timeout);
+      final addrs = await _validateAndResolve(currentUri);
+      if (addrs.isNotEmpty) {
+        _pinnedAddresses[currentUri.host] = _selectPreferredAddress(addrs);
+      }
       final response = await _openSingleRequest(
         method: currentMethod,
         uri: currentUri,
         headers: headers,
+        deadline: deadline,
       );
 
       final location = response.headers.value(HttpHeaders.locationHeader);
       if (!_redirectStatuses.contains(response.statusCode) ||
           location == null) {
-        return (response: response, finalUri: currentUri, redirectCount: hop);
+        return (
+          response: response,
+          finalUri: currentUri,
+          redirectCount: hop,
+          deadline: deadline,
+        );
       }
 
-      await response.drain<void>().timeout(timeout);
+      await _drainBefore(response, deadline, currentUri);
       if (hop == maxRedirects) {
         throw HttpFetchException(uri, 'Too many redirects (>$maxRedirects).');
       }
-      currentUri = currentUri.resolve(location);
+      currentUri = _resolveRedirectUri(currentUri, location);
       if (response.statusCode == 303 && currentMethod != 'HEAD') {
         currentMethod = 'GET';
       }
@@ -235,28 +274,77 @@ class HttpFetcher {
     throw HttpFetchException(uri, 'Too many redirects (>$maxRedirects).');
   }
 
+  static Uri _resolveRedirectUri(Uri base, String location) {
+    try {
+      return base.resolve(location);
+    } on FormatException catch (e) {
+      throw HttpFetchException(
+        base,
+        'Malformed redirect Location "$location": ${e.message}',
+      );
+    }
+  }
+
+  Future<ConnectionTask<Socket>> _pinnedConnectionFactory(
+    Uri uri,
+    String? proxyHost,
+    int? proxyPort,
+  ) async {
+    final pinned =
+        _pinnedAddresses[uri.host] ??
+        _selectPreferredAddress(await _validateAndResolve(uri));
+    if (isPrivateOrSpecialAddress(pinned)) {
+      throw SsrfBlockedException(
+        uri,
+        'Host "${uri.host}" resolves to blocked address ${pinned.address}.',
+      );
+    }
+    final port = uri.hasPort ? uri.port : (uri.scheme == 'https' ? 443 : 80);
+    if (uri.scheme.toLowerCase() == 'https') {
+      return SecureSocket.startConnect(pinned, port);
+    }
+    return Socket.startConnect(pinned, port);
+  }
+
+  static InternetAddress _selectPreferredAddress(List<InternetAddress> addrs) =>
+      addrs.firstWhere(
+        (InternetAddress a) => a.type == InternetAddressType.IPv4,
+        orElse: () => addrs.first,
+      );
+
   Future<HttpClientResponse> _openSingleRequest({
     required String method,
     required Uri uri,
     required Map<String, String> headers,
+    required DateTime deadline,
   }) async {
     try {
-      final request = await _client.openUrl(method, uri).timeout(timeout);
+      final request = await _client
+          .openUrl(method, uri)
+          .timeout(_remainingTime(deadline, uri));
       request.followRedirects = false;
       for (final entry in headers.entries) {
         request.headers.set(entry.key, entry.value);
       }
-      return await request.close().timeout(timeout);
+      return await request.close().timeout(_remainingTime(deadline, uri));
+    } on SsrfBlockedException {
+      rethrow;
     } on TimeoutException {
       throw HttpFetchException(
         uri,
         'Request timed out after ${timeout.inSeconds}s.',
       );
+    } on IOException catch (e) {
+      throw HttpFetchException(uri, 'Network error: $e');
     }
   }
 
   /// Validates [uri] scheme and resolved IP addresses against SSRF rules.
   Future<void> validateUri(Uri uri) async {
+    await _validateAndResolve(uri);
+  }
+
+  Future<List<InternetAddress>> _validateAndResolve(Uri uri) async {
     final scheme = uri.scheme.toLowerCase();
     if (scheme != 'http' && scheme != 'https') {
       throw SsrfBlockedException(
@@ -267,7 +355,7 @@ class HttpFetcher {
     if (uri.host.isEmpty) {
       throw SsrfBlockedException(uri, 'Missing host.');
     }
-    if (allowPrivateIps) return;
+    if (allowPrivateIps) return const <InternetAddress>[];
 
     final addresses = await _resolveHost(uri);
     for (final addr in addresses) {
@@ -278,6 +366,7 @@ class HttpFetcher {
         );
       }
     }
+    return addresses;
   }
 
   Future<List<InternetAddress>> _resolveHost(Uri uri) async {
@@ -300,14 +389,45 @@ class HttpFetcher {
     }
   }
 
+  Duration _remainingTime(DateTime deadline, Uri uri) {
+    final remaining = deadline.difference(DateTime.now());
+    if (remaining <= Duration.zero) {
+      throw HttpFetchException(
+        uri,
+        'Request timed out after ${timeout.inSeconds}s.',
+      );
+    }
+    return remaining;
+  }
+
+  Future<void> _drainBefore(
+    HttpClientResponse response,
+    DateTime deadline,
+    Uri uri,
+  ) async {
+    try {
+      await response.drain<void>().timeout(_remainingTime(deadline, uri));
+    } on TimeoutException {
+      throw HttpFetchException(
+        uri,
+        'Response timed out after ${timeout.inSeconds}s.',
+      );
+    } on IOException catch (e) {
+      throw HttpFetchException(uri, 'Stream drain failed: $e');
+    }
+  }
+
   Future<Uint8List> _readCappedBytes(
     HttpClientResponse response,
     Uri uri,
+    DateTime deadline,
   ) async {
     final builder = BytesBuilder(copy: false);
+    final iter = StreamIterator<List<int>>(response);
     var total = 0;
     try {
-      await for (final chunk in response.timeout(timeout)) {
+      while (await _moveNextBefore(iter, deadline, uri)) {
+        final chunk = iter.current;
         total += chunk.length;
         if (total > maxBytes) {
           throw HttpFetchException(
@@ -317,20 +437,22 @@ class HttpFetcher {
         }
         builder.add(chunk);
       }
-    } on TimeoutException {
-      throw HttpFetchException(
-        uri,
-        'Response stream timed out after ${timeout.inSeconds}s.',
-      );
+    } finally {
+      await iter.cancel();
     }
     return builder.takeBytes();
   }
 
-  Future<int> _countCappedBytes(HttpClientResponse response, Uri uri) async {
+  Future<int> _countCappedBytes(
+    HttpClientResponse response,
+    Uri uri,
+    DateTime deadline,
+  ) async {
+    final iter = StreamIterator<List<int>>(response);
     var total = 0;
     try {
-      await for (final chunk in response.timeout(timeout)) {
-        total += chunk.length;
+      while (await _moveNextBefore(iter, deadline, uri)) {
+        total += iter.current.length;
         if (total > maxBytes) {
           throw HttpFetchException(
             uri,
@@ -338,13 +460,27 @@ class HttpFetcher {
           );
         }
       }
+    } finally {
+      await iter.cancel();
+    }
+    return total;
+  }
+
+  Future<bool> _moveNextBefore(
+    StreamIterator<List<int>> iter,
+    DateTime deadline,
+    Uri uri,
+  ) async {
+    try {
+      return await iter.moveNext().timeout(_remainingTime(deadline, uri));
     } on TimeoutException {
       throw HttpFetchException(
         uri,
         'Response stream timed out after ${timeout.inSeconds}s.',
       );
+    } on IOException catch (e) {
+      throw HttpFetchException(uri, 'Stream read failed: $e');
     }
-    return total;
   }
 
   Uint8List _decodeBody(Uint8List wireBytes, String? encoding, Uri uri) {
@@ -375,7 +511,8 @@ class HttpFetcher {
   }
 
   /// Returns `true` if [address] is loopback, private, link-local, CGNAT,
-  /// ULA, unspecified, multicast, or an IPv4-mapped IPv6 equivalent.
+  /// benchmarking, ULA, unspecified, multicast, 6to4, Teredo, local NAT64,
+  /// discard, or an IPv4-mapped IPv6 equivalent.
   static bool isPrivateOrSpecialAddress(InternetAddress address) {
     final bytes = address.rawAddress;
     if (address.type == InternetAddressType.IPv4 && bytes.length == 4) {
@@ -391,30 +528,43 @@ class HttpFetcher {
     final b0 = b[o];
     final b1 = b[o + 1];
     if (b0 == 0 || b0 == 10 || b0 == 127 || b0 >= 224) return true;
-    if (b0 == 169 && b1 == 254) return true;
-    if (b0 == 172 && b1 >= 16 && b1 <= 31) return true;
-    if (b0 == 192 && b1 == 168) return true;
-    if (b0 == 100 && b1 >= 64 && b1 <= 127) return true;
-    return false;
+    return _isPrivateIpv4TwoOctet(b0, b1);
   }
+
+  static bool _isPrivateIpv4TwoOctet(int b0, int b1) => switch (b0) {
+    169 => b1 == 254,
+    172 => b1 >= 16 && b1 <= 31,
+    192 => b1 == 168,
+    100 => b1 >= 64 && b1 <= 127,
+    198 => b1 == 18 || b1 == 19,
+    _ => false,
+  };
 
   static bool _isPrivateIpv6Bytes(Uint8List b) {
     if (_isAllZero(b, 0, 15)) {
       return b[15] == 0 || b[15] == 1;
     }
-    if (_isIpv4MappedIpv6(b) || _isNat64Ipv6(b)) {
+    if (_isIpv4MappedIpv6(b) || _isNat64Ipv6(b) || _isAllZero(b, 0, 12)) {
       return _isPrivateIpv4Bytes(b, 12);
     }
-    if (_isAllZero(b, 0, 12)) {
-      return _isPrivateIpv4Bytes(b, 12);
-    }
+    return _isSpecialIpv6Prefix(b);
+  }
+
+  static bool _isSpecialIpv6Prefix(Uint8List b) {
     final b0 = b[0];
     final b1 = b[1];
     if ((b0 & 0xfe) == 0xfc) return true; // fc00::/7 ULA
     if (b0 == 0xfe && (b1 & 0xc0) == 0x80) return true; // fe80::/10 link-local
     if (b0 == 0xfe && (b1 & 0xc0) == 0xc0) return true; // fec0::/10 site-local
     if (b0 == 0xff) return true; // ff00::/8 multicast
-    return false;
+    if (b0 == 0x20 && b1 == 0x02) return true; // 2002::/16 6to4
+    if (b0 == 0x20 && b1 == 0x01 && b[2] == 0x00 && b[3] == 0x00) {
+      return true; // 2001::/32 Teredo
+    }
+    if (b0 == 0x01 && b1 == 0x00 && _isAllZero(b, 2, 8)) {
+      return true; // 0100::/64 discard prefix
+    }
+    return _isLocalNat64Ipv6(b);
   }
 
   static bool _isIpv4MappedIpv6(Uint8List b) =>
@@ -426,6 +576,14 @@ class HttpFetcher {
       b[2] == 0xff &&
       b[3] == 0x9b &&
       _isAllZero(b, 4, 12);
+
+  static bool _isLocalNat64Ipv6(Uint8List b) =>
+      b[0] == 0x00 &&
+      b[1] == 0x64 &&
+      b[2] == 0xff &&
+      b[3] == 0x9b &&
+      b[4] == 0x00 &&
+      b[5] == 0x01;
 
   static bool _isAllZero(Uint8List b, int start, int end) {
     for (var i = start; i < end; i++) {

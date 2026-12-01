@@ -57,6 +57,13 @@ class StaticCommand extends Command<void> {
   @override
   Future<void> run() async {
     final targetUrl = _resolveTargetUrl();
+    final parsedUri = Uri.tryParse(targetUrl);
+    if (parsedUri == null || !parsedUri.hasScheme || parsedUri.host.isEmpty) {
+      stderr
+        ..writeln('Error: Invalid target URL: "$targetUrl"')
+        ..writeln(usage);
+      exit(64);
+    }
     final timeoutSeconds = _parseTimeoutSeconds();
     final asJson = argResults!['json']! as bool;
     final strictContentHash = argResults!['content-hash']! as bool;
@@ -78,11 +85,6 @@ class StaticCommand extends Command<void> {
       if (report.hasFailures) {
         exitCode = 1;
       }
-    } on FormatException catch (e) {
-      stderr
-        ..writeln('Error: ${e.message}')
-        ..writeln(usage);
-      exit(64);
     } on SsrfBlockedException catch (e) {
       stderr.writeln('Error: $e');
       exit(1);

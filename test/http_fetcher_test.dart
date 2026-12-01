@@ -24,6 +24,8 @@ void main() {
         '100.64.0.1',
         '100.127.255.254',
         '169.254.169.254',
+        '198.18.0.1',
+        '198.19.255.254',
         '224.0.0.1',
         '::1',
         '::',
@@ -31,6 +33,10 @@ void main() {
         'fc00::1',
         'fd12:3456::1',
         'ff02::1',
+        '2002:7f00:0001::1',
+        '2001:0000:4136:e378:8000:63bf:3fff:fdd2',
+        '64:ff9b:1::127.0.0.1',
+        '100::1',
         '::ffff:127.0.0.1',
         '::ffff:10.0.0.5',
         '::ffff:169.254.169.254',
@@ -295,24 +301,62 @@ void main() {
       expect(headResp.contentType, contains('application/json'));
     });
 
-    test('enforces per-request timeout', () async {
-      final hold = Completer<void>();
+    test('enforces total request deadline against slow-loris chunk streams, '
+        'sends identity on head(), and wraps malformed redirects/network '
+        'errors in HttpFetchException', () async {
+      String? headAcceptEncoding;
       server.listen((HttpRequest req) async {
-        await hold.future;
+        if (req.uri.path == '/drip') {
+          req.response.bufferOutput = false;
+          for (var i = 0; i < 20; i++) {
+            req.response.add(<int>[0x41]);
+            await req.response.flush();
+            await Future<void>.delayed(const Duration(milliseconds: 35));
+          }
+        } else if (req.uri.path == '/bad-redirect') {
+          req.response
+            ..statusCode = 302
+            ..headers.set('location', 'http://[::1');
+        } else if (req.uri.path == '/identity-head') {
+          headAcceptEncoding = req.headers.value('accept-encoding');
+          req.response
+            ..statusCode = 200
+            ..headers.contentLength = 4096;
+        }
         await req.response.close();
-      });
-      addTearDown(() {
-        if (!hold.isCompleted) hold.complete();
       });
 
       final fetcher = HttpFetcher(
         allowPrivateIps: true,
-        timeout: const Duration(milliseconds: 100),
+        timeout: const Duration(milliseconds: 120),
       );
       addTearDown(fetcher.close);
 
       await expectLater(
-        fetcher.fetchDecoded(Uri.parse('http://127.0.0.1:${server.port}/slow')),
+        fetcher.fetchDecoded(Uri.parse('http://127.0.0.1:${server.port}/drip')),
+        throwsA(isA<HttpFetchException>()),
+      );
+      await expectLater(
+        fetcher.fetchDecoded(
+          Uri.parse('http://127.0.0.1:${server.port}/bad-redirect'),
+        ),
+        throwsA(isA<HttpFetchException>()),
+      );
+      final headResp = await fetcher.head(
+        Uri.parse('http://127.0.0.1:${server.port}/identity-head'),
+      );
+      expect(headAcceptEncoding, 'identity');
+      expect(headResp.contentLengthHeader, 4096);
+      expect(headResp.contentEncoding, isNull);
+
+      final unusedSocket = await ServerSocket.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      final closedPort = unusedSocket.port;
+      await unusedSocket.close();
+      await expectLater(
+        fetcher.fetchDecoded(Uri.parse('http://127.0.0.1:$closedPort/')),
         throwsA(isA<HttpFetchException>()),
       );
     });
