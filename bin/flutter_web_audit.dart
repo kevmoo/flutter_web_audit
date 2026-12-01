@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:args/command_runner.dart';
-import 'package:flutter_web_cache_check/flutter_web_cache_check.dart';
+import 'package:flutter_web_audit/flutter_web_audit.dart';
 import 'package:stack_trace/stack_trace.dart';
 
 void main(List<String> args) {
@@ -9,8 +9,8 @@ void main(List<String> args) {
     () async {
       final runner =
           CommandRunner<void>(
-              'flutter_web_cache_check',
-              'CLI tool to configure and verify caching headers for Flutter '
+              'flutter_web_audit',
+              'CLI tool to audit and configure caching headers for Flutter '
                   'web apps.',
             )
             ..addCommand(FbConfigCommand())

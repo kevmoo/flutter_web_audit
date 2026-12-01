@@ -1,7 +1,8 @@
 name: sample_app
 description: >-
-  Red-team fixture: a Flutter web app that loads every kind of asset the
-  pipeline supports and reports what it actually got via window.__redteamJson.
+  Content-hash check fixture: a Flutter web app that loads every kind of asset
+  the pipeline supports and reports what it actually got via
+  window.__contentHashJson.
 publish_to: none
 version: 1.0.0+1
 

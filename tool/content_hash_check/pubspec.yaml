@@ -1,4 +1,4 @@
-name: redteam_harness
+name: content_hash_check
 description: >-
   Empirical browser-caching stress tests for Flutter web `--web-content-hash`:
   builds the sample app, simulates hosting policies and deploy strategies,
@@ -11,7 +11,7 @@ environment:
 dependencies:
   args: ^2.7.0
   crypto: ^3.0.6
-  flutter_web_cache_check:
+  flutter_web_audit:
     path: ../..
   http: ^1.6.0
   path: ^1.9.1

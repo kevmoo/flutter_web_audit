@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
-import 'package:flutter_web_cache_check/flutter_web_cache_check.dart';
+import 'package:flutter_web_audit/flutter_web_audit.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 import 'package:path/path.dart' as p;
@@ -20,7 +20,7 @@ enum HeaderPolicy {
   /// Firebase Hosting with no `headers` rules: everything `max-age=3600`.
   firebaseDefaults,
 
-  /// Firebase Hosting with the rules `flutter_web_cache_check fb-config`
+  /// Firebase Hosting with the rules `flutter_web_audit fb-config`
   /// writes: hashed entrypoints immutable, bootloaders/manifests no-cache,
   /// everything else the Firebase default `max-age=3600`.
   firebaseRules,
@@ -221,7 +221,7 @@ class HostingServer {
   bool spaRewriteAll;
 
   late final Directory root = Directory.systemTemp.createTempSync(
-    'redteam_host_',
+    'content_hash_host_',
   );
   Directory get liveDir => Directory(p.join(root.path, 'live'));
 
@@ -230,7 +230,7 @@ class HostingServer {
   int? _emulatorPort;
   http.Client? _proxyClient;
   late final String _liveChannelId =
-      'redteam-$pid-${DateTime.now().millisecondsSinceEpoch}-${_liveChannelCounter++}';
+      'content-hash-$pid-${DateTime.now().millisecondsSinceEpoch}-${_liveChannelCounter++}';
   Uri? _liveChannelUri;
   bool _liveChannelDeployed = false;
   final List<ServedRequest> log = <ServedRequest>[];
@@ -294,7 +294,7 @@ class HostingServer {
       '--only',
       'hosting',
       '--project',
-      'demo-redteam',
+      'demo-content-hash',
     ], workingDirectory: root.path);
     _emulatorProcess!.stdout.drain<void>().ignore();
     _emulatorProcess!.stderr.drain<void>().ignore();

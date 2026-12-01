@@ -1,10 +1,11 @@
-// Red-team fixture app.
+// Content-hash check fixture app.
 //
 // On startup it loads one of every asset type through every API path that
 // exists (manifest-resolved, raw key, raw URL) and publishes a JSON report to
-// `window.__redteamJson`. The harness reads that over CDP. `window.__redteamLoadLazy`
-// loads a second set on demand, so the harness can deploy a new version
-// underneath an already-open tab and see what the old code gets.
+// `window.__contentHashJson`. The harness reads that over CDP.
+// `window.__contentHashLoadLazy` loads a second set on demand, so the harness
+// can deploy a new version underneath an already-open tab and see what the old
+// code gets.
 
 import 'dart:async';
 import 'dart:convert';
@@ -23,11 +24,11 @@ const String appVersion = String.fromEnvironment(
   defaultValue: 'dev',
 );
 
-@JS('__redteamJson')
-external set _redteamJson(JSString value);
+@JS('__contentHashJson')
+external set _contentHashJson(JSString value);
 
-@JS('__redteamLoadLazy')
-external set _redteamLoadLazy(JSFunction value);
+@JS('__contentHashLoadLazy')
+external set _contentHashLoadLazy(JSFunction value);
 
 final Map<String, Object?> _report = <String, Object?>{
   'version': appVersion,
@@ -39,15 +40,15 @@ final Map<String, Object?> _report = <String, Object?>{
 };
 
 void _publish() {
-  _redteamJson = jsonEncode(_report).toJS;
+  _contentHashJson = jsonEncode(_report).toJS;
 }
 
 void main() {
   _publish();
-  _redteamLoadLazy = (() {
+  _contentHashLoadLazy = (() {
     unawaited(_loadLazy());
   }).toJS;
-  runApp(const RedTeamApp());
+  runApp(const SampleApp());
   unawaited(_loadEager());
 }
 
@@ -361,13 +362,13 @@ Future<void> _loadLazy() async {
   _publish();
 }
 
-class RedTeamApp extends StatelessWidget {
-  const RedTeamApp({super.key});
+class SampleApp extends StatelessWidget {
+  const SampleApp({super.key});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'redteam $appVersion',
+      title: 'content-hash-check $appVersion',
       home: Scaffold(
         body: Center(
           child: Column(

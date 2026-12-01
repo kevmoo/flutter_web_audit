@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
-import 'package:flutter_web_cache_check/flutter_web_cache_check.dart';
+import 'package:flutter_web_audit/flutter_web_audit.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
@@ -779,14 +779,14 @@ class TwoTabScenario extends Scenario {
   }
 }
 
-/// S15: does `flutter_web_cache_check check` flag each hosting policy the
+/// S15: does `flutter_web_audit check` flag each hosting policy the
 /// way a user would need it to across both JS and Wasm builds?
 class CacheCheckDogfoodScenario extends Scenario {
   @override
   String get id => 'S15';
   @override
   String get title =>
-      'flutter_web_cache_check verdicts per hosting policy (JS + WASM)';
+      'flutter_web_audit verdicts per hosting policy (JS + WASM)';
   @override
   String get description =>
       'Runs UrlChecker in-process against hashed JS and Wasm v1 deploys under every HeaderPolicy.';

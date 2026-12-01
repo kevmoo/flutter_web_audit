@@ -1,8 +1,8 @@
 import 'dart:io';
 
 import 'package:args/args.dart';
+import 'package:content_hash_check/content_hash_check.dart';
 import 'package:path/path.dart' as p;
-import 'package:redteam_harness/redteam_harness.dart';
 
 ArgParser _buildParser(List<String> defaultSdk) => ArgParser()
   ..addFlag('help', abbr: 'h', negatable: false)
@@ -31,12 +31,12 @@ ArgParser _buildParser(List<String> defaultSdk) => ArgParser()
   )
   ..addOption(
     'firebase-project',
-    defaultsTo: Platform.environment['REDTEAM_FIREBASE_PROJECT'],
+    defaultsTo: Platform.environment['CONTENT_HASH_FIREBASE_PROJECT'],
     help: 'Firebase project ID (required for --backend=firebase-live).',
   )
   ..addOption(
     'firebase-site',
-    defaultsTo: Platform.environment['REDTEAM_FIREBASE_SITE'],
+    defaultsTo: Platform.environment['CONTENT_HASH_FIREBASE_SITE'],
     help: 'Firebase Hosting site ID (required for --backend=firebase-live).',
   )
   ..addFlag('headed', negatable: false, help: 'Run Chromium with a window.');
@@ -64,14 +64,15 @@ void _printScenarioOutcome(ScenarioResult result, Duration elapsed) {
 }
 
 Future<void> main(List<String> argv) async {
-  final defaultSdk = Platform.environment.containsKey('REDTEAM_FLUTTER_PHASE3')
+  final defaultSdk =
+      Platform.environment.containsKey('CONTENT_HASH_FLUTTER_PHASE3')
       ? <String>['phase3']
       : <String>['master'];
   final parser = _buildParser(defaultSdk);
   final args = parser.parse(argv);
   if (args['help'] as bool) {
     stdout.writeln(
-      'Usage: dart run bin/redteam.dart [options]\n${parser.usage}',
+      'Usage: dart run bin/content_hash_check.dart [options]\n${parser.usage}',
     );
     return;
   }
@@ -114,7 +115,7 @@ Future<void> main(List<String> argv) async {
   final toolRoot = _findToolRoot();
   final workDir = Directory(
     args['work'] as String? ??
-        p.join(Directory.systemTemp.path, 'redteam_work'),
+        p.join(Directory.systemTemp.path, 'content_hash_work'),
   );
   final outDir = Directory(
     args['out'] as String? ??
@@ -200,17 +201,54 @@ Future<void> _runSdkScenarios({
 }
 
 Directory _findToolRoot() {
-  var dir = Directory.current;
+  final scriptDir = _scriptDirectory();
+  final candidates = <Directory>[Directory.current, ?scriptDir];
+  for (final start in candidates) {
+    final found = _toolRootFrom(start);
+    if (found != null) return found;
+  }
+  throw StateError('Run from inside the flutter_web_audit repo.');
+}
+
+Directory? _scriptDirectory() {
+  if (Platform.script.scheme != 'file') return null;
+  final scriptFile = File.fromUri(Platform.script);
+  try {
+    return File(scriptFile.resolveSymbolicLinksSync()).parent;
+  } on FileSystemException {
+    return scriptFile.parent;
+  }
+}
+
+Directory _resolveDir(Directory dir) {
+  try {
+    return Directory(dir.resolveSymbolicLinksSync());
+  } on FileSystemException {
+    return dir.absolute;
+  }
+}
+
+Directory? _toolRootFrom(Directory start) {
+  var dir = _resolveDir(start);
   while (true) {
-    if (Directory(p.join(dir.path, 'sample_app')).existsSync()) {
-      return dir;
-    }
-    if (Directory(p.join(dir.path, 'tool', 'sample_app')).existsSync()) {
+    if (_isAuditRepoRoot(dir) &&
+        Directory(p.join(dir.path, 'tool', 'sample_app')).existsSync()) {
       return Directory(p.join(dir.path, 'tool'));
     }
-    if (dir.parent.path == dir.path) {
-      throw StateError('Run from inside the flutter_web_cache_check repo.');
-    }
+    if (dir.parent.path == dir.path) return null;
     dir = dir.parent;
+  }
+}
+
+bool _isAuditRepoRoot(Directory dir) {
+  final pubspec = File(p.join(dir.path, 'pubspec.yaml'));
+  if (!pubspec.existsSync()) return false;
+  try {
+    return RegExp(
+      r'^name:\s*flutter_web_audit\s*$',
+      multiLine: true,
+    ).hasMatch(pubspec.readAsStringSync());
+  } on FileSystemException {
+    return false;
   }
 }

@@ -229,7 +229,7 @@ void checkHealthyLoad(
   step.check(
     'app booted',
     report != null,
-    report == null ? 'no window.__redteam.done within timeout' : '',
+    report == null ? 'no window.__contentHashJson done within timeout' : '',
   );
   if (report == null) {
     step.check(
@@ -306,7 +306,7 @@ class ReportWriter {
     List<ScenarioResult> results,
     Map<String, String> sdkVersions,
   ) {
-    final b = StringBuffer('# Red-team run\n\n');
+    final b = StringBuffer('# Content-hash check run\n\n');
     for (final e in sdkVersions.entries) {
       b.writeln('- `${e.key}`: ${e.value}');
     }

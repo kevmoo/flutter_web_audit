@@ -94,10 +94,10 @@ class ParsedScriptRecord {
   };
 }
 
-/// Resolves a Chromium binary: `$REDTEAM_CHROME`, then Playwright's download,
-/// then a system Chrome.
+/// Resolves a Chromium binary: `$CONTENT_HASH_CHROME`, then Playwright's
+/// download, then a system Chrome.
 String resolveChromeBinary() {
-  final env = Platform.environment['REDTEAM_CHROME'];
+  final env = Platform.environment['CONTENT_HASH_CHROME'];
   if (env != null && File(env).existsSync()) return env;
   final home = Platform.environment['HOME'] ?? '';
   final playwright = Directory(p.join(home, '.cache', 'ms-playwright'));
@@ -123,7 +123,9 @@ String resolveChromeBinary() {
   ]) {
     if (File(sys).existsSync()) return sys;
   }
-  throw StateError('No Chromium found. Set REDTEAM_CHROME=/path/to/chrome.');
+  throw StateError(
+    'No Chromium found. Set CONTENT_HASH_CHROME=/path/to/chrome.',
+  );
 }
 
 /// A headless Chromium with a persistent profile directory, driven over CDP.
@@ -421,7 +423,7 @@ class ChromeSession {
     return (res['result'] as Map<String, Object?>?)?['value'];
   }
 
-  /// Polls `window.__redteamJson` (set by the sample app) until it reports
+  /// Polls `window.__contentHashJson` (set by the sample app) until it reports
   /// `done: true` or the timeout elapses. Returns null on timeout, which is
   /// itself evidence (blank screen / never booted).
   Future<Map<String, Object?>?> waitForAppReport({
@@ -432,7 +434,7 @@ class ChromeSession {
     Map<String, Object?>? lastDone;
     while (DateTime.now().isBefore(deadline)) {
       try {
-        final raw = await evaluate('window.__redteamJson || null');
+        final raw = await evaluate('window.__contentHashJson || null');
         if (raw is String) {
           final report = json.decode(raw) as Map<String, Object?>;
           if (report['done'] == true) {
@@ -456,10 +458,12 @@ class ChromeSession {
   Future<Map<String, Object?>?> triggerLazyLoad({
     Duration timeout = const Duration(seconds: 20),
   }) async {
-    await evaluate('window.__redteamLoadLazy && window.__redteamLoadLazy()');
+    await evaluate(
+      'window.__contentHashLoadLazy && window.__contentHashLoadLazy()',
+    );
     final deadline = DateTime.now().add(timeout);
     while (DateTime.now().isBefore(deadline)) {
-      final raw = await evaluate('window.__redteamJson || null');
+      final raw = await evaluate('window.__contentHashJson || null');
       if (raw is String) {
         final report = json.decode(raw) as Map<String, Object?>;
         if (report['lazyDone'] == true) return report;

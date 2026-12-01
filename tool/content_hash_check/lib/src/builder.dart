@@ -30,7 +30,7 @@ class FlutterSdk {
   static FlutterSdk master() => FlutterSdk(
     'master',
     _normalizeSdkRoot(
-      Platform.environment['REDTEAM_FLUTTER_MASTER'] ??
+      Platform.environment['CONTENT_HASH_FLUTTER_MASTER'] ??
           p.join(_home(), 'github', 'flutter'),
     ),
   );
@@ -39,7 +39,7 @@ class FlutterSdk {
   static FlutterSdk phase3() => FlutterSdk(
     'phase3',
     _normalizeSdkRoot(
-      Platform.environment['REDTEAM_FLUTTER_PHASE3'] ??
+      Platform.environment['CONTENT_HASH_FLUTTER_PHASE3'] ??
           p.join(_home(), 'github', '_flutter-web-content-hash-phase-3'),
     ),
   );
@@ -81,7 +81,7 @@ class BuildOptions {
     this.extraArgs = const <String>[],
   });
 
-  /// Shown by the app and reported via `window.__redteam.version`.
+  /// Shown by the app and reported via `window.__contentHashJson`.
   final String version;
   final bool contentHash;
   final bool wasm;
