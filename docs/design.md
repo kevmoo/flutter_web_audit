@@ -1,10 +1,10 @@
-# Flutter Web Cache Check (`flutter_web_cache_check`) Design Document
+# Flutter Web Audit (`flutter_web_audit`) Design Document
 
 ## 1. Overview & Two-Layer Architecture
 
-`flutter_web_cache_check` is a Dart CLI and library designed to audit and
-configure HTTP caching for Flutter Web applications compiled with
-`--web-content-hash` (`flutter/flutter#190153`).
+`flutter_web_audit` is a Dart CLI and library designed to audit and configure
+HTTP caching for Flutter Web applications compiled with `--web-content-hash`
+(`flutter/flutter#190153`).
 
 The tool is structured around a **two-layer architecture**:
 
@@ -125,8 +125,8 @@ flowchart TD
 
 ## 4. Technical Architecture & Packaging
 
-- **Language & Entrypoints**: Dart CLI (`bin/flutter_web_cache_check.dart`) and
-  programmatic library (`lib/flutter_web_cache_check.dart`).
+- **Language & Entrypoints**: Dart CLI (`bin/flutter_web_audit.dart`) and
+  programmatic library (`lib/flutter_web_audit.dart`).
 - **Command Routing**: `package:args/command_runner.dart` implementing
   `FbConfigCommand` and `CheckCommand` (`--platform auto|firebase|generic`).
 - **HTTP Client**: Injectable `package:http` `Client` on `UrlChecker` for

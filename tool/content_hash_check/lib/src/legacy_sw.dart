@@ -15,11 +15,11 @@ final String legacyServiceWorkerTemplate = File(_resolveTemplatePath())
 
 String _resolveTemplatePath() {
   final resolved = Isolate.resolvePackageUriSync(
-    Uri.parse('package:redteam_harness/src/legacy_sw_template.js'),
+    Uri.parse('package:content_hash_check/src/legacy_sw_template.js'),
   );
   if (resolved == null) {
     throw StateError(
-      'Cannot resolve package:redteam_harness/src/legacy_sw_template.js',
+      'Cannot resolve package:content_hash_check/src/legacy_sw_template.js',
     );
   }
   return p.fromUri(resolved);

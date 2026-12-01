@@ -45,7 +45,7 @@ void main() {
 
     final process = await TestProcess.start('dart', <String>[
       'run',
-      'bin/flutter_web_cache_check.dart',
+      'bin/flutter_web_audit.dart',
       'check',
       '--url',
       'http://localhost:${server.port}',
@@ -92,7 +92,7 @@ void main() {
 
       final process = await TestProcess.start('dart', <String>[
         'run',
-        'bin/flutter_web_cache_check.dart',
+        'bin/flutter_web_audit.dart',
         'check',
         'http://localhost:${server.port}',
       ]);

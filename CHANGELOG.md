@@ -1,5 +1,8 @@
 ## 0.0.2-wip
 
+- Rename package from `flutter_web_cache_check` to `flutter_web_audit` (adding
+  the `flutter_web_audit` executable) and move the empirical harness from
+  `tool/redteam_harness` to `tool/content_hash_check`.
 - Fail `F-08` in `UrlChecker` when a stale `precache_manifest.json` lingers on
   an unhashed deployment or lists `main.dart.*` entrypoints not referenced by
   `flutter_bootstrap.js` (`flutter/flutter#196452`).

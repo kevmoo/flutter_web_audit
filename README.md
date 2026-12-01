@@ -1,6 +1,16 @@
-CLI and library to configure and audit HTTP caching headers and WebAssembly
+CLI and library to audit and configure HTTP caching headers and WebAssembly
 (`--wasm`) deployment artifacts for Flutter web applications using
 `--web-content-hash`.
+
+## Install
+
+Install the `flutter_web_audit` CLI directly from Git with `dart install`:
+
+```sh
+dart install 'flutter_web_audit@{git: https://github.com/kevmoo/flutter_web_audit}'
+```
+
+Or run from a local checkout with `dart run bin/flutter_web_audit.dart`.
 
 ## Commands
 
@@ -13,9 +23,9 @@ Injects or updates the canonical 5-rule Firebase Hosting `Cache-Control` stack
 `hosting.predeploy` with `flutter build web --wasm --web-content-hash`:
 
 ```sh
-dart run bin/flutter_web_cache_check.dart fb-config --file firebase.json
+flutter_web_audit fb-config --file firebase.json
 # Or for JS-only builds without WebAssembly:
-dart run bin/flutter_web_cache_check.dart fb-config --no-wasm --file firebase.json
+flutter_web_audit fb-config --no-wasm --file firebase.json
 ```
 
 ### `check`
@@ -38,20 +48,21 @@ web URL:
   (`F-06`).
 
 ```sh
-dart run bin/flutter_web_cache_check.dart check https://example.web.app
+flutter_web_audit check https://example.web.app
 ```
 
-## Empirical Redteam Harness (`tool/redteam_harness`)
+## Empirical Content-Hash Check Harness (`tool/content_hash_check`)
 
-The repository includes the empirical redteam simulator and CDP harness under
-`tool/redteam_harness/` (with `tool/sample_app/` and `tool/sample_pkg/`). Note
-that `tool/` is excluded from published `pub.dev` tarballs via `.pubignore`.
+The repository includes the empirical content-hash simulator and CDP harness
+under `tool/content_hash_check/` (with `tool/sample_app/` and
+`tool/sample_pkg/`). Note that `tool/` is excluded from published `pub.dev`
+tarballs via `.pubignore`.
 
 ```sh
 # Run fast unit and in-process Wasm/JS dogfood tests:
-dart test -C tool/redteam_harness
+dart test -C tool/content_hash_check
 
 # Run live S15 dogfood against a Flutter SDK checkout:
-REDTEAM_FLUTTER_PHASE3=/path/to/flutter/bin/flutter \
-  dart tool/redteam_harness/bin/redteam.dart --only S15 --out /tmp/redteam_s15
+CONTENT_HASH_FLUTTER_PHASE3=/path/to/flutter/bin/flutter \
+  dart tool/content_hash_check/bin/content_hash_check.dart --only S15 --out /tmp/content_hash_s15
 ```

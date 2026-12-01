@@ -15,7 +15,7 @@ void main() {
 
     final process = await TestProcess.start('dart', <String>[
       'run',
-      'bin/flutter_web_cache_check.dart',
+      'bin/flutter_web_audit.dart',
       'fb-config',
       '--file',
       targetFile,
@@ -115,7 +115,7 @@ void main() {
 
     final process = await TestProcess.start('dart', <String>[
       'run',
-      'bin/flutter_web_cache_check.dart',
+      'bin/flutter_web_audit.dart',
       'fb-config',
       '--file',
       targetFile,
@@ -164,7 +164,7 @@ void main() {
       final targetFile = '${d.sandbox}/firebase.json';
       final process = await TestProcess.start('dart', <String>[
         'run',
-        'bin/flutter_web_cache_check.dart',
+        'bin/flutter_web_audit.dart',
         'fb-config',
         '--file',
         targetFile,

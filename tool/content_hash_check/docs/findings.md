@@ -1,4 +1,4 @@
-# Findings: Flutter web `--web-content-hash` red-team
+# Findings: Flutter web `--web-content-hash` content-hash check
 
 Severity: **BLOCKER** ships broken users · **HIGH** stale or mixed app in a
 common configuration · **MEDIUM** needs docs/tooling · **LOW** edge · **INFO**
@@ -8,15 +8,15 @@ Targets: `master` = Phase 1 as shipped (`3.48.0-1.0.pre-742 @ 74db688fb6`);
 `phase3` = `kevmoo:web-content-hash-phase-3` (Phases 1–3).
 
 Every finding cites a scenario id;
-`dart run bin/redteam.dart --sdk <target> -s <id>` reproduces it and writes the
-request-by-request evidence to `results/`.
+`dart run bin/content_hash_check.dart --sdk <target> -s <id>` reproduces it and
+writes the request-by-request evidence to `results/`.
 
 ---
 
 ## F1 · HIGH · `master` · Firebase-style rules leave assets stale for an hour → new code, old assets
 
 **Scenario** S1.firebaseRules. Hosting rules exactly as
-`flutter_web_cache_check fb-config` writes them (hashed entrypoints `immutable`,
+`flutter_web_audit fb-config` writes them (hashed entrypoints `immutable`,
 bootloaders `no-cache`), with Firebase Hosting's default `max-age=3600` for
 everything else.
 
@@ -57,10 +57,10 @@ or run time.
 
 **Recommendation** `flutter build web --web-content-hash` should print the
 two-line hosting requirement every time (it currently does — see the build
-output in `results/`), and `flutter_web_cache_check check` must fail on a
-_missing_ `Cache-Control` for bootloaders (it does). Consider having the loader
-itself fetch `flutter_bootstrap.js` with `cache: 'no-cache'` semantics where
-possible (it is a `<script>` tag today, so this is a docs item).
+output in `results/`), and `flutter_web_audit check` must fail on a _missing_
+`Cache-Control` for bootloaders (it does). Consider having the loader itself
+fetch `flutter_bootstrap.js` with `cache: 'no-cache'` semantics where possible
+(it is a `<script>` tag today, so this is a docs item).
 
 ## F3 · HIGH · `master` · `index.html` fresh but `flutter_bootstrap.js` cached = old app forever, no 404
 
@@ -77,8 +77,7 @@ eviction.
 
 **Recommendation** Docs must name `flutter_bootstrap.js` explicitly as a
 must-revalidate file (they do in the flag help; hosting guides should too).
-`flutter_web_cache_check check` covers this case (it HEADs
-`flutter_bootstrap.js`).
+`flutter_web_audit check` covers this case (it HEADs `flutter_bootstrap.js`).
 
 ## F4 · INFO · `master` · Correct headers work
 
@@ -178,8 +177,9 @@ fallback, no retry, console shows the 404). Once the upload completes the next
 load works — _provided_ the host answered the 404 with `no-cache`.
 S2.strict.negcache models a CDN that caches 404s for 5 minutes: after the upload
 completed, the browser kept serving the cached 404 for `main.dart.<hash>.js` and
-the page stayed blank (`no window.__redteam.done`, `main.dart.5e21af80.js → 404`
-from cache). With `no-cache` on 404s the very next load recovered.
+the page stayed blank (`no window.__contentHashJson done`,
+`main.dart.5e21af80.js → 404` from cache). With `no-cache` on 404s the very next
+load recovered.
 
 **Recommendation** Deployment docs: upload hashed files first, shell last (or
 use a host with atomic releases), and make sure 404s are never served with the
@@ -206,7 +206,7 @@ pages).
 **Scenario** S13: a second `flutter build web` in the same directory produced
 only the new hash; the previous `main.dart.<hash>.js` was removed.
 
-## F13 · MEDIUM · `master` · `flutter_web_cache_check` passes a configuration that yields mixed versions
+## F13 · MEDIUM · `master` · `flutter_web_audit` passes a configuration that yields mixed versions
 
 **Scenario** S15 + F1. The checker returns success for the `firebaseRules`
 policy (its own `fb-config` output), which on Phase 1 leaves `assets/**` and
@@ -276,7 +276,7 @@ the two manifests. Hosting guidance and `fb-config` must treat
 `assets/AssetManifest.bin.json`, `assets/AssetManifest.bin`,
 `assets/FontManifest.json` (and `NOTICES`, shaders — anything left unhashed)
 exactly like `flutter_bootstrap.js`: `no-cache`. Today's rules don't, and
-`flutter_web_cache_check check` doesn't look at them (F13).
+`flutter_web_audit check` doesn't look at them (F13).
 
 **Recommendation** Same as F1/F13, now mandatory rather than "until Phase 2
 lands": bootloader rule set = `index.html`, `flutter_bootstrap.js`,

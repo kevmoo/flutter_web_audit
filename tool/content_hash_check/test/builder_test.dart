@@ -8,8 +8,8 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:content_hash_check/content_hash_check.dart';
 import 'package:path/path.dart' as p;
-import 'package:redteam_harness/redteam_harness.dart';
 import 'package:test/test.dart';
 
 List<String> _extractCoreList(Directory buildDir) {

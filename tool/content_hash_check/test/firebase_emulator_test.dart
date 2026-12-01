@@ -1,9 +1,9 @@
 import 'dart:io';
 
-import 'package:flutter_web_cache_check/flutter_web_cache_check.dart';
+import 'package:content_hash_check/content_hash_check.dart';
+import 'package:flutter_web_audit/flutter_web_audit.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
-import 'package:redteam_harness/redteam_harness.dart';
 import 'package:test/test.dart';
 
 void _populateSyntheticWasmDeploy(Directory dir) {

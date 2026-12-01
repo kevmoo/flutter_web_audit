@@ -1,5 +1,5 @@
-import 'package:flutter_web_cache_check/flutter_web_cache_check.dart';
-import 'package:redteam_harness/redteam_harness.dart';
+import 'package:content_hash_check/content_hash_check.dart';
+import 'package:flutter_web_audit/flutter_web_audit.dart';
 import 'package:test/test.dart';
 
 void main() {

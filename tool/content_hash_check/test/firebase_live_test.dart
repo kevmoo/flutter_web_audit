@@ -1,9 +1,9 @@
 import 'dart:io';
 
-import 'package:flutter_web_cache_check/flutter_web_cache_check.dart';
+import 'package:content_hash_check/content_hash_check.dart';
+import 'package:flutter_web_audit/flutter_web_audit.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
-import 'package:redteam_harness/redteam_harness.dart';
 import 'package:test/test.dart';
 
 void _populateSyntheticWasmDeploy(Directory dir) {
@@ -75,8 +75,9 @@ void main() {
       },
     );
 
-    final String? project = Platform.environment['REDTEAM_FIREBASE_PROJECT'];
-    final String? site = Platform.environment['REDTEAM_FIREBASE_SITE'];
+    final String? project =
+        Platform.environment['CONTENT_HASH_FIREBASE_PROJECT'];
+    final String? site = Platform.environment['CONTENT_HASH_FIREBASE_SITE'];
     final bool hasLiveCreds =
         project != null &&
         project.isNotEmpty &&
@@ -105,7 +106,7 @@ void main() {
             await host.deployAtomic(buildDir);
 
             expect(host.baseUri.scheme, 'https');
-            expect(host.baseUri.host, startsWith('$site--redteam-'));
+            expect(host.baseUri.host, startsWith('$site--content-hash-'));
             expect(host.baseUri.host, endsWith('.web.app'));
 
             // Verify production stages.go /404.html header precedence on missing .wasm
@@ -166,7 +167,10 @@ void main() {
           }
         }
       },
-      skip: hasLiveCreds ? false : 'Set REDTEAM_FIREBASE_PROJECT and REDTEAM_FIREBASE_SITE to run live Firebase preview channel tests.',
+      skip: hasLiveCreds
+          ? false
+          : 'Set CONTENT_HASH_FIREBASE_PROJECT and CONTENT_HASH_FIREBASE_SITE '
+                'to run live Firebase preview channel tests.',
     );
   });
 }

@@ -1,17 +1,19 @@
-name: flutter_web_cache_check
-description: CLI and library to configure and verify HTTP caching headers for Flutter web deployments.
+name: flutter_web_audit
+description: CLI and library to audit and configure HTTP caching headers for Flutter web deployments.
 publish_to: none
 version: 0.0.2-wip
-repository: https://github.com/kevmoo/flutter_web_cache_check
+repository: https://github.com/kevmoo/flutter_web_audit
 
 environment:
   sdk: ^3.13.0
+
+executables:
+  flutter_web_audit:
 
 # Add regular dependencies here.
 dependencies:
   args: ^2.7.0
   http: ^1.6.0
-  io: ^1.0.5
   path: ^1.9.1
   stack_trace: ^1.12.1
 

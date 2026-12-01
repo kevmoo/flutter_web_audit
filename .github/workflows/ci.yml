@@ -52,11 +52,11 @@ jobs:
       - run: dart test -p vm
         if: always() && steps.install.outcome == 'success'
 
-  redteam_harness:
+  content_hash_check:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: tool/redteam_harness
+        working-directory: tool/content_hash_check
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: dart-lang/setup-dart@65eb853c7ba17dde3be364c3d2858773e7144260
@@ -96,21 +96,21 @@ jobs:
       - name: Install root and harness dependencies
         run: |
           dart pub get
-          dart pub get -C tool/redteam_harness
+          dart pub get -C tool/content_hash_check
       - name: Build sample_app with --wasm --web-content-hash
         working-directory: tool/sample_app
         run: |
           flutter pub get
           flutter build web --wasm --web-content-hash
-      - name: Run redteam_harness S15 dogfood (JS + WASM, sim & firebase-emulator)
+      - name: Run content_hash_check S15 dogfood (JS + WASM, sim & firebase-emulator)
         run: |
-          REDTEAM_FLUTTER_MASTER="$(dirname "$(dirname "$(which flutter)")")" \
-            dart tool/redteam_harness/bin/redteam.dart --only S15 --backend sim --out /tmp/redteam_s15_sim_ci
-          REDTEAM_FLUTTER_MASTER="$(dirname "$(dirname "$(which flutter)")")" \
-            dart tool/redteam_harness/bin/redteam.dart --only S15 --backend firebase-emulator --out /tmp/redteam_s15_emul_ci
-      - name: Run redteam_harness S16 flag-toggle dogfood (JS + WASM, sim & firebase-emulator)
+          CONTENT_HASH_FLUTTER_MASTER="$(dirname "$(dirname "$(which flutter)")")" \
+            dart tool/content_hash_check/bin/content_hash_check.dart --only S15 --backend sim --out /tmp/content_hash_s15_sim_ci
+          CONTENT_HASH_FLUTTER_MASTER="$(dirname "$(dirname "$(which flutter)")")" \
+            dart tool/content_hash_check/bin/content_hash_check.dart --only S15 --backend firebase-emulator --out /tmp/content_hash_s15_emul_ci
+      - name: Run content_hash_check S16 flag-toggle dogfood (JS + WASM, sim & firebase-emulator)
         run: |
-          REDTEAM_FLUTTER_MASTER="$(dirname "$(dirname "$(which flutter)")")" \
-            dart tool/redteam_harness/bin/redteam.dart --only S16 --backend sim --out /tmp/redteam_s16_sim_ci
-          REDTEAM_FLUTTER_MASTER="$(dirname "$(dirname "$(which flutter)")")" \
-            dart tool/redteam_harness/bin/redteam.dart --only S16 --backend firebase-emulator --out /tmp/redteam_s16_emul_ci
+          CONTENT_HASH_FLUTTER_MASTER="$(dirname "$(dirname "$(which flutter)")")" \
+            dart tool/content_hash_check/bin/content_hash_check.dart --only S16 --backend sim --out /tmp/content_hash_s16_sim_ci
+          CONTENT_HASH_FLUTTER_MASTER="$(dirname "$(dirname "$(which flutter)")")" \
+            dart tool/content_hash_check/bin/content_hash_check.dart --only S16 --backend firebase-emulator --out /tmp/content_hash_s16_emul_ci
