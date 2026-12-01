@@ -37,11 +37,36 @@ class CheckFinding {
       '[${severity.name.toUpperCase()}] ($ruleId) $path: $message';
 }
 
+/// Raw HTTP responses captured during [UrlChecker.analyze] so callers can reuse
+/// fetched artifacts without issuing duplicate requests.
+class UrlCheckArtifacts {
+  const UrlCheckArtifacts({
+    required this.baseUri,
+    this.indexResponse,
+    this.bootstrapResponse,
+    this.assetResponses = const <String, http.Response>{},
+    this.hasHashedAssets = false,
+    this.hasPrecacheManifest = false,
+  });
+
+  final Uri baseUri;
+  final http.Response? indexResponse;
+  final http.Response? bootstrapResponse;
+  final Map<String, http.Response> assetResponses;
+  final bool hasHashedAssets;
+  final bool hasPrecacheManifest;
+}
+
 class CheckReport {
-  const CheckReport({required this.detectedPlatform, required this.findings});
+  const CheckReport({
+    required this.detectedPlatform,
+    required this.findings,
+    this.artifacts,
+  });
 
   final HostPlatform detectedPlatform;
   final List<CheckFinding> findings;
+  final UrlCheckArtifacts? artifacts;
 
   bool get hasFailures =>
       findings.any((CheckFinding f) => f.severity == Severity.fail);
@@ -175,6 +200,36 @@ class _AssetTarget {
   final bool isManifest;
 }
 
+class _ArtifactCollector {
+  _ArtifactCollector(this.baseUri);
+
+  final Uri baseUri;
+  http.Response? indexResponse;
+  http.Response? bootstrapResponse;
+  final Map<String, http.Response> assetResponses = <String, http.Response>{};
+  bool hasHashedAssets = false;
+  bool hasPrecacheManifest = false;
+
+  void recordTarget(_AssetTarget target, http.Response resp) {
+    assetResponses[target.path] = resp;
+    if (target.isHashed) hasHashedAssets = true;
+  }
+
+  void recordPrecache(http.Response resp) {
+    assetResponses['precache_manifest.json'] = resp;
+    hasPrecacheManifest = true;
+  }
+
+  UrlCheckArtifacts build() => UrlCheckArtifacts(
+    baseUri: baseUri,
+    indexResponse: indexResponse,
+    bootstrapResponse: bootstrapResponse,
+    assetResponses: Map<String, http.Response>.unmodifiable(assetResponses),
+    hasHashedAssets: hasHashedAssets,
+    hasPrecacheManifest: hasPrecacheManifest,
+  );
+}
+
 class UrlChecker {
   UrlChecker(
     this.targetUrl, {
@@ -246,6 +301,7 @@ class UrlChecker {
     try {
       final baseUri = _normalizeBaseUri(targetUrl);
       final findings = <CheckFinding>[];
+      final artifacts = _ArtifactCollector(baseUri);
       var detectedPlatform = platform == HostPlatform.auto
           ? HostPlatform.generic
           : platform;
@@ -254,12 +310,14 @@ class UrlChecker {
         baseUri: baseUri,
         currentPlatform: detectedPlatform,
         findings: findings,
+        artifacts: artifacts,
       );
 
       detectedPlatform = await _checkBootstrapAndAssets(
         baseUri: baseUri,
         currentPlatform: detectedPlatform,
         findings: findings,
+        artifacts: artifacts,
       );
 
       detectedPlatform = await _probeMissingHashedAssets(
@@ -271,6 +329,7 @@ class UrlChecker {
       return CheckReport(
         detectedPlatform: detectedPlatform,
         findings: findings,
+        artifacts: artifacts.build(),
       );
     } finally {
       if (_ownsClient) {
@@ -339,6 +398,7 @@ class UrlChecker {
     required Uri baseUri,
     required HostPlatform currentPlatform,
     required List<CheckFinding> findings,
+    required _ArtifactCollector artifacts,
   }) async {
     var indexUri = baseUri.resolve('index.html');
     var indexLabel = 'index.html';
@@ -348,6 +408,7 @@ class UrlChecker {
       indexLabel = '/';
       indexResp = await _client.get(indexUri);
     }
+    artifacts.indexResponse = indexResp;
     final detected = _detectPlatform(currentPlatform, indexResp.headers);
 
     _evaluateRootResponse(
@@ -444,9 +505,11 @@ class UrlChecker {
     required Uri baseUri,
     required HostPlatform currentPlatform,
     required List<CheckFinding> findings,
+    required _ArtifactCollector artifacts,
   }) async {
     final bootstrapUri = baseUri.resolve('flutter_bootstrap.js');
     final bootstrapResp = await _client.get(bootstrapUri);
+    artifacts.bootstrapResponse = bootstrapResp;
     var detected = _detectPlatform(currentPlatform, bootstrapResp.headers);
 
     if (_isHtmlSpaFallback(bootstrapResp)) {
@@ -459,6 +522,7 @@ class UrlChecker {
         baseUri: baseUri,
         currentPlatform: detected,
         findings: findings,
+        artifacts: artifacts,
       );
     }
 
@@ -485,6 +549,7 @@ class UrlChecker {
         target: target,
         currentPlatform: detected,
         findings: findings,
+        artifacts: artifacts,
       );
     }
 
@@ -493,6 +558,7 @@ class UrlChecker {
         baseUri: baseUri,
         currentPlatform: detected,
         findings: findings,
+        artifacts: artifacts,
       );
     }
 
@@ -501,6 +567,7 @@ class UrlChecker {
       targets: targets,
       currentPlatform: detected,
       findings: findings,
+      artifacts: artifacts,
     );
   }
 
@@ -567,8 +634,10 @@ class UrlChecker {
     required _AssetTarget target,
     required HostPlatform currentPlatform,
     required List<CheckFinding> findings,
+    required _ArtifactCollector artifacts,
   }) async {
     final resp = await _client.get(baseUri.resolve(target.path));
+    artifacts.recordTarget(target, resp);
     final detected = _detectPlatform(currentPlatform, resp.headers);
 
     if (resp.statusCode >= 400) {
@@ -654,11 +723,13 @@ class UrlChecker {
     required Uri baseUri,
     required HostPlatform currentPlatform,
     required List<CheckFinding> findings,
+    required _ArtifactCollector artifacts,
   }) async {
     const defaultManifestPath = 'assets/AssetManifest.bin.json';
     final manifestResp = await _client.get(
       baseUri.resolve(defaultManifestPath),
     );
+    artifacts.assetResponses[defaultManifestPath] = manifestResp;
     final detected = _detectPlatform(currentPlatform, manifestResp.headers);
     if (manifestResp.statusCode != 200) {
       return detected;
@@ -686,6 +757,7 @@ class UrlChecker {
     required List<_AssetTarget> targets,
     required HostPlatform currentPlatform,
     required List<CheckFinding> findings,
+    required _ArtifactCollector artifacts,
   }) async {
     const precacheManifestPath = 'precache_manifest.json';
     final manifestResp = await _client.get(
@@ -703,6 +775,7 @@ class UrlChecker {
       return detected;
     }
     if (decoded case {'version': 1, 'entries': final List<Object?> entries}) {
+      artifacts.recordPrecache(manifestResp);
       _evaluateUnhashedAssetResponse(
         resp: manifestResp,
         path: precacheManifestPath,

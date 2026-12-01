@@ -1,5 +1,14 @@
 ## 0.0.2-wip
 
+- Add the `static` Tier 0 audit command (`flutter_web_audit static`, supporting
+  `--json`, `--[no-]content-hash`, `--allow-private-ips`, `--[no-]wasm`, and
+  `--timeout`) with SSRF-protected HTTP fetching, Brotli wire-size measurement,
+  HTML wrapper/iframe/Rocket Loader detection, pure-Dart WasmGC binary
+  inspection (unstripped `name` section, `sourceMappingURL` checks, embedded
+  base64 fonts, inline SVG paths, and eager grammar clusters),
+  `FontManifest.json` auditing, and owner-split (`app` vs. `platform`) reports.
+- Add the reusable `skills/flutter-web-audit/SKILL.md` agent skill documenting
+  the cheap-first 4-tier Flutter Web/Wasm audit funnel.
 - Rename package from `flutter_web_cache_check` to `flutter_web_audit` (adding
   the `flutter_web_audit` executable) and move the empirical harness from
   `tool/redteam_harness` to `tool/content_hash_check`.

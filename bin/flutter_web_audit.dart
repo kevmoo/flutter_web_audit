@@ -14,7 +14,8 @@ void main(List<String> args) {
                   'web apps.',
             )
             ..addCommand(FbConfigCommand())
-            ..addCommand(CheckCommand());
+            ..addCommand(CheckCommand())
+            ..addCommand(StaticCommand());
 
       runner.argParser.addFlag(
         'verbose',
