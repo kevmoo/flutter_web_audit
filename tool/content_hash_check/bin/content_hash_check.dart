@@ -201,10 +201,8 @@ Future<void> _runSdkScenarios({
 }
 
 Directory _findToolRoot() {
-  final candidates = <Directory>[
-    Directory.current,
-    if (Platform.script.scheme == 'file') File.fromUri(Platform.script).parent,
-  ];
+  final scriptDir = _scriptDirectory();
+  final candidates = <Directory>[Directory.current, ?scriptDir];
   for (final start in candidates) {
     final found = _toolRootFrom(start);
     if (found != null) return found;
@@ -212,8 +210,26 @@ Directory _findToolRoot() {
   throw StateError('Run from inside the flutter_web_audit repo.');
 }
 
+Directory? _scriptDirectory() {
+  if (Platform.script.scheme != 'file') return null;
+  final scriptFile = File.fromUri(Platform.script);
+  try {
+    return File(scriptFile.resolveSymbolicLinksSync()).parent;
+  } on FileSystemException {
+    return scriptFile.parent;
+  }
+}
+
+Directory _resolveDir(Directory dir) {
+  try {
+    return Directory(dir.resolveSymbolicLinksSync());
+  } on FileSystemException {
+    return dir.absolute;
+  }
+}
+
 Directory? _toolRootFrom(Directory start) {
-  var dir = start.absolute;
+  var dir = _resolveDir(start);
   while (true) {
     if (_isAuditRepoRoot(dir) &&
         Directory(p.join(dir.path, 'tool', 'sample_app')).existsSync()) {
@@ -227,8 +243,12 @@ Directory? _toolRootFrom(Directory start) {
 bool _isAuditRepoRoot(Directory dir) {
   final pubspec = File(p.join(dir.path, 'pubspec.yaml'));
   if (!pubspec.existsSync()) return false;
-  return RegExp(
-    r'^name:\s*flutter_web_audit\s*$',
-    multiLine: true,
-  ).hasMatch(pubspec.readAsStringSync());
+  try {
+    return RegExp(
+      r'^name:\s*flutter_web_audit\s*$',
+      multiLine: true,
+    ).hasMatch(pubspec.readAsStringSync());
+  } on FileSystemException {
+    return false;
+  }
 }

@@ -60,7 +60,7 @@ tarballs via `.pubignore`.
 
 ```sh
 # Run fast unit and in-process Wasm/JS dogfood tests:
-dart test -C tool/content_hash_check
+(cd tool/content_hash_check && dart test)
 
 # Run live S15 dogfood against a Flutter SDK checkout:
 CONTENT_HASH_FLUTTER_PHASE3=/path/to/flutter/bin/flutter \
