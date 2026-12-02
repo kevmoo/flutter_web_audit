@@ -1,4 +1,12 @@
+export 'src/build_config_parser.dart';
 export 'src/commands/check_command.dart';
 export 'src/commands/fb_config_command.dart';
+export 'src/commands/static_command.dart';
+export 'src/findings.dart';
 export 'src/firebase_config.dart';
+export 'src/http_fetcher.dart';
+export 'src/report_formatter.dart';
+export 'src/static_auditor.dart';
 export 'src/url_checker.dart';
+export 'src/wasm_inspector.dart';
+export 'src/wrapper_detector.dart';
