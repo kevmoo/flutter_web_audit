@@ -67,6 +67,18 @@ const String coldBootMonitorScript = r'''
     });
   }
 
+  function hasFlutterBootSignals() {
+    return Boolean(
+      window._flutter ||
+      window.flutterConfiguration ||
+      document.querySelector(
+        'script[src*="flutter_bootstrap"], ' +
+        'script[src*="flutter.js"], ' +
+        'script[src*="main.dart"]'
+      )
+    );
+  }
+
   function scan() {
     const now = Math.round(performance.now());
     if (state.flutterViewMountMs === null) {
@@ -75,13 +87,10 @@ const String coldBootMonitorScript = r'''
       }
     }
     if (state.canvasMountMs === null) {
-      if (queryDeep('canvas')) {
+      const hasFlutterHost =
+        state.flutterViewMountMs !== null || hasFlutterBootSignals();
+      if (hasFlutterHost && queryDeep('canvas')) {
         state.canvasMountMs = now;
-        schedulePostBootRaf();
-      }
-    }
-    if (state.flutterViewMountMs !== null && !state.rafScheduled) {
-      if (queryDeep('flt-semantics-placeholder')) {
         schedulePostBootRaf();
       }
     }
@@ -192,8 +201,12 @@ const String readinessCheckScript = r'''
     }
   }
 
+  const hasFlutterCanvas =
+    hasCanvas && (hasFlutterView || hasPlaceholder || hasFlutterScripts);
+
   return {
-    ready: hasFlutterView || hasPlaceholder || hasCanvas,
+    href: String(window.location.href || ''),
+    ready: hasFlutterCanvas,
     hasFlutterView,
     hasCanvas,
     hasSemanticsPlaceholder: hasPlaceholder,
@@ -220,10 +233,21 @@ const String runtimeFingerprintScript = r'''
 
   const roots = [document];
   const seen = new Set(roots);
-  for (const host of document.querySelectorAll('flutter-view, flt-glass-pane')) {
-    if (host.shadowRoot && !seen.has(host.shadowRoot)) {
-      seen.add(host.shadowRoot);
-      roots.push(host.shadowRoot);
+  const stack = document.documentElement ? [document.documentElement] : [];
+  while (stack.length > 0) {
+    const cur = stack.pop();
+    if (!cur || !cur.querySelectorAll) continue;
+    if (cur.shadowRoot && !seen.has(cur.shadowRoot)) {
+      seen.add(cur.shadowRoot);
+      roots.push(cur.shadowRoot);
+      stack.push(cur.shadowRoot);
+    }
+    for (const host of cur.querySelectorAll('flutter-view, flt-glass-pane')) {
+      if (host.shadowRoot && !seen.has(host.shadowRoot)) {
+        seen.add(host.shadowRoot);
+        roots.push(host.shadowRoot);
+        stack.push(host.shadowRoot);
+      }
     }
   }
 
@@ -251,14 +275,23 @@ const String runtimeFingerprintScript = r'''
   let skwasmIsWimp = null;
   let skwasmLinearHeapBytes = null;
   if (skwasm && typeof skwasm === 'object') {
+    const wasmExports = skwasm.wasmExports || null;
+    const isMultiThreadedFn =
+      skwasm._skwasm_isMultiThreaded ||
+      skwasm.skwasm_isMultiThreaded ||
+      (wasmExports && wasmExports.skwasm_isMultiThreaded);
+    const isWimpFn =
+      skwasm._skwasm_isWimp ||
+      skwasm.skwasm_isWimp ||
+      (wasmExports && wasmExports.skwasm_isWimp);
     try {
-      if (typeof skwasm.skwasm_isMultiThreaded === 'function') {
-        skwasmMultiThreaded = Boolean(skwasm.skwasm_isMultiThreaded());
+      if (typeof isMultiThreadedFn === 'function') {
+        skwasmMultiThreaded = Boolean(isMultiThreadedFn());
       }
     } catch (_) {}
     try {
-      if (typeof skwasm.skwasm_isWimp === 'function') {
-        skwasmIsWimp = Boolean(skwasm.skwasm_isWimp());
+      if (typeof isWimpFn === 'function') {
+        skwasmIsWimp = Boolean(isWimpFn());
       }
     } catch (_) {}
     try {
@@ -445,11 +478,23 @@ const String focusReparentTracerScript = r'''
     } catch (_) {}
   }
 
-  if (document.documentElement) {
-    observeRoot(document.documentElement);
-  }
-  for (const host of document.querySelectorAll('flutter-view, flt-glass-pane')) {
-    if (host.shadowRoot) observeRoot(host.shadowRoot);
+  const rootStack = document.documentElement ? [document.documentElement] : [];
+  const seenRoots = new Set();
+  while (rootStack.length > 0) {
+    const cur = rootStack.pop();
+    if (!cur || !cur.querySelectorAll) continue;
+    if (!seenRoots.has(cur)) {
+      seenRoots.add(cur);
+      observeRoot(cur);
+    }
+    if (cur.shadowRoot && !seenRoots.has(cur.shadowRoot)) {
+      rootStack.push(cur.shadowRoot);
+    }
+    for (const host of cur.querySelectorAll('flutter-view, flt-glass-pane')) {
+      if (host.shadowRoot && !seenRoots.has(host.shadowRoot)) {
+        rootStack.push(host.shadowRoot);
+      }
+    }
   }
   return { installed: true };
 })();
@@ -508,10 +553,21 @@ const String countSemanticsNodesScript = r'''
 (() => {
   const roots = [document];
   const seen = new Set(roots);
-  for (const host of document.querySelectorAll('flutter-view, flt-glass-pane')) {
-    if (host.shadowRoot && !seen.has(host.shadowRoot)) {
-      seen.add(host.shadowRoot);
-      roots.push(host.shadowRoot);
+  const stack = document.documentElement ? [document.documentElement] : [];
+  while (stack.length > 0) {
+    const cur = stack.pop();
+    if (!cur || !cur.querySelectorAll) continue;
+    if (cur.shadowRoot && !seen.has(cur.shadowRoot)) {
+      seen.add(cur.shadowRoot);
+      roots.push(cur.shadowRoot);
+      stack.push(cur.shadowRoot);
+    }
+    for (const host of cur.querySelectorAll('flutter-view, flt-glass-pane')) {
+      if (host.shadowRoot && !seen.has(host.shadowRoot)) {
+        seen.add(host.shadowRoot);
+        roots.push(host.shadowRoot);
+        stack.push(host.shadowRoot);
+      }
     }
   }
   let count = 0;
@@ -631,8 +687,12 @@ const String inspectDomA11yScript = r'''
     if ((el.getAttribute('aria-label') || '').trim()) return true;
     const labelledBy = (el.getAttribute('aria-labelledby') || '').trim();
     if (labelledBy) {
+      const root = typeof el.getRootNode === 'function' ? el.getRootNode() : null;
       for (const id of labelledBy.split(/\s+/)) {
-        const ref = document.getElementById(id);
+        const ref =
+          (root && typeof root.getElementById === 'function'
+            ? root.getElementById(id)
+            : null) || document.getElementById(id);
         if (ref && (ref.textContent || '').trim()) return true;
       }
     }
@@ -672,16 +732,52 @@ const String inspectDomA11yScript = r'''
     '[tabindex="0"]',
   ].join(', ');
 
+  const excludedTags = new Set([
+    'flutter-view',
+    'flt-glass-pane',
+    'flt-semantics-placeholder',
+    'flt-semantics-host',
+    'body',
+    'html',
+  ]);
+  const excludedRoles = new Set([
+    'group',
+    'region',
+    'application',
+    'main',
+    'menubar',
+    'navigation',
+    'banner',
+    'contentinfo',
+    'complementary',
+    'document',
+    'none',
+    'presentation',
+    'generic',
+    'list',
+    'table',
+    'grid',
+  ]);
+
   const allFocusable = [];
   const seenFocusable = new Set();
   for (const el of queryAllDeep(focusableSelector)) {
     if (seenFocusable.has(el)) continue;
     seenFocusable.add(el);
     if (el.getAttribute('aria-hidden') === 'true') continue;
-    if (el.tagName.toLowerCase() === 'flt-semantics-placeholder') continue;
+    const tag = el.tagName.toLowerCase();
+    if (excludedTags.has(tag)) continue;
+    const role = (el.getAttribute('role') || '').trim().toLowerCase();
+    if (role && excludedRoles.has(role)) continue;
     if (editingSet.has(el)) continue;
     const r = el.getBoundingClientRect();
     if (r.width < 4 || r.height < 4) continue;
+    if (
+      r.width >= window.innerWidth * 0.7 &&
+      r.height >= window.innerHeight * 0.6
+    ) {
+      continue;
+    }
     if (r.right <= 0 || r.bottom <= 0) continue;
     if (r.x >= window.innerWidth || r.y >= window.innerHeight) continue;
     allFocusable.push(el);
@@ -770,8 +866,9 @@ const String readSilentReparentBlursScript = r'''
 })();
 ''';
 
-/// Blurs the currently focused element cleanly and waits two animation frames
-/// so a neutral "before focus" screenshot clip can be captured.
+/// Blurs the currently focused element cleanly, resets Chrome's sequential
+/// focus navigation starting point to the top of `document.body`, and waits
+/// two animation frames.
 const String focusResetScript = r'''
 (async () => {
   let el = document.activeElement;
@@ -780,6 +877,22 @@ const String focusResetScript = r'''
   }
   if (el && el !== document.body && typeof el.blur === 'function') {
     el.blur();
+  }
+  if (document.body && typeof document.body.focus === 'function') {
+    const hadTabIndex = document.body.hasAttribute('tabindex');
+    const prevTabIndex = document.body.getAttribute('tabindex');
+    if (!hadTabIndex) {
+      document.body.setAttribute('tabindex', '-1');
+    }
+    try {
+      document.body.focus({ preventScroll: true });
+      document.body.blur();
+    } catch (_) {}
+    if (!hadTabIndex) {
+      document.body.removeAttribute('tabindex');
+    } else if (prevTabIndex !== null) {
+      document.body.setAttribute('tabindex', prevTabIndex);
+    }
   }
   await new Promise((resolve) =>
     requestAnimationFrame(() => requestAnimationFrame(resolve))
@@ -856,5 +969,228 @@ String buildFocusAndVerifyShiftScript(
     shifted,
     focused: active === el || el.contains(active),
   };
+})();
+''';
+
+/// Records pre-focus bounding rectangles for currently visible elements across
+/// light and open shadow DOM so Tab-driven focus sampling can detect elements
+/// that shift or scroll when receiving focus.
+const String snapshotPreFocusRectsScript = r'''
+(() => {
+  const map = new WeakMap();
+  const roots = [document];
+  const seen = new Set(roots);
+  const stack = document.documentElement ? [document.documentElement] : [];
+  while (stack.length > 0) {
+    const cur = stack.pop();
+    if (!cur || !cur.querySelectorAll) continue;
+    if (cur.shadowRoot && !seen.has(cur.shadowRoot)) {
+      seen.add(cur.shadowRoot);
+      roots.push(cur.shadowRoot);
+      stack.push(cur.shadowRoot);
+    }
+    for (const host of cur.querySelectorAll('flutter-view, flt-glass-pane')) {
+      if (host.shadowRoot && !seen.has(host.shadowRoot)) {
+        seen.add(host.shadowRoot);
+        roots.push(host.shadowRoot);
+        stack.push(host.shadowRoot);
+      }
+    }
+  }
+  const sel = 'flt-semantics, button, a[href], input, textarea, select, [tabindex]';
+  for (const root of roots) {
+    for (const el of root.querySelectorAll(sel)) {
+      const r = el.getBoundingClientRect();
+      map.set(el, {
+        x: r.x,
+        y: r.y,
+        width: r.width,
+        height: r.height,
+        scrollX: window.scrollX || 0,
+        scrollY: window.scrollY || 0,
+      });
+    }
+  }
+  window.__fwaPreFocusRects = map;
+  return true;
+})();
+''';
+
+/// Awaits two animation frames and inspects the currently active element after
+/// a real CDP `Tab` key press, checking eligibility for WCAG 1.4.11 focus
+/// contrast sampling and storing it in `window.__fwaLastTabFocused`.
+const String inspectTabFocusedControlScript = r'''
+(async () => {
+  await new Promise((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(resolve))
+  );
+  let el = document.activeElement;
+  while (el && el.shadowRoot && el.shadowRoot.activeElement) {
+    el = el.shadowRoot.activeElement;
+  }
+  if (!el || !el.isConnected) {
+    window.__fwaLastTabFocused = null;
+    return { valid: false, eligible: false };
+  }
+  const tag = (el.tagName || '').toLowerCase();
+  const role = (el.getAttribute && el.getAttribute('role') || '')
+    .trim()
+    .toLowerCase();
+  const id = el.id || '';
+  const ariaLabel = (
+    (el.getAttribute && el.getAttribute('aria-label')) ||
+    el.textContent ||
+    ''
+  ).trim().replace(/\s+/g, ' ').slice(0, 80);
+  const r = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+  const vw = window.innerWidth || 0;
+  const vh = window.innerHeight || 0;
+  const excludedTags = new Set([
+    'body',
+    'html',
+    'flutter-view',
+    'flt-glass-pane',
+    'flt-semantics-placeholder',
+    'flt-semantics-host',
+  ]);
+  const excludedRoles = new Set([
+    'group',
+    'region',
+    'application',
+    'main',
+    'menubar',
+    'navigation',
+    'banner',
+    'contentinfo',
+    'complementary',
+    'document',
+    'none',
+    'presentation',
+    'generic',
+    'list',
+    'table',
+    'grid',
+  ]);
+  const insideEditingHost = Boolean(
+    el.closest && el.closest('flt-text-editing-host')
+  );
+  const ariaHidden = el.getAttribute && el.getAttribute('aria-hidden') === 'true';
+  const coversViewport = Boolean(r && r.width >= vw * 0.7 && r.height >= vh * 0.6);
+  const visible = Boolean(
+    r && r.width >= 4 && r.height >= 4 &&
+    r.right > 0 && r.bottom > 0 && r.x < vw && r.y < vh
+  );
+  const eligible =
+    !excludedTags.has(tag) &&
+    !(role && excludedRoles.has(role)) &&
+    !insideEditingHost &&
+    !ariaHidden &&
+    !coversViewport &&
+    visible;
+  window.__fwaLastTabFocused = eligible ? el : null;
+  const x = r ? r.x : 0;
+  const y = r ? r.y : 0;
+  const width = r ? r.width : 0;
+  const height = r ? r.height : 0;
+  const sx = window.scrollX || 0;
+  const sy = window.scrollY || 0;
+  const preMap = window.__fwaPreFocusRects;
+  const pre = preMap && typeof preMap.get === 'function' ? preMap.get(el) : null;
+  const shiftedOnFocus = Boolean(
+    pre &&
+    (Math.abs(x - pre.x) > 1.5 ||
+      Math.abs(y - pre.y) > 1.5 ||
+      Math.abs(width - pre.width) > 1.5 ||
+      Math.abs(height - pre.height) > 1.5 ||
+      Math.abs(sx - pre.scrollX) > 1.0 ||
+      Math.abs(sy - pre.scrollY) > 1.0)
+  );
+  const targetKey = id
+    ? `${tag}#${id}`
+    : `${tag}|${role}|${ariaLabel}|${Math.round(x)},${Math.round(y)}`;
+  return {
+    valid: true,
+    eligible,
+    shiftedOnFocus,
+    targetKey,
+    tag,
+    id,
+    role,
+    ariaLabel,
+    x,
+    y,
+    width,
+    height,
+    scrollX: sx,
+    scrollY: sy,
+    viewportWidth: vw,
+    viewportHeight: vh,
+  };
+})();
+''';
+
+/// Verifies `window.__fwaLastTabFocused` is no longer focused and did not shift
+/// after moving focus away (via `Tab` or `.blur()`), and checks whether the
+/// newly focused element overlaps the sampled [clipX]/[clipY] region.
+String buildVerifyUnfocusedClipScript({
+  required double beforeX,
+  required double beforeY,
+  required double beforeWidth,
+  required double beforeHeight,
+  required double beforeScrollX,
+  required double beforeScrollY,
+  required double clipX,
+  required double clipY,
+  required double clipWidth,
+  required double clipHeight,
+  required bool forceBlur,
+}) =>
+    '''
+(async () => {
+  const el = window.__fwaLastTabFocused || null;
+  if (!el || !el.isConnected) {
+    return { valid: false, shifted: false, stillFocused: false, overlapsActive: false };
+  }
+  if ($forceBlur) {
+    let cur = document.activeElement;
+    while (cur && cur.shadowRoot && cur.shadowRoot.activeElement) {
+      cur = cur.shadowRoot.activeElement;
+    }
+    if (cur && cur !== document.body && typeof cur.blur === 'function') {
+      cur.blur();
+    }
+    if (typeof el.blur === 'function') {
+      el.blur();
+    }
+  }
+  await new Promise((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(resolve))
+  );
+  let active = document.activeElement;
+  while (active && active.shadowRoot && active.shadowRoot.activeElement) {
+    active = active.shadowRoot.activeElement;
+  }
+  const stillFocused = active === el || el.contains(active);
+  const r = el.getBoundingClientRect();
+  const sx = window.scrollX || 0;
+  const sy = window.scrollY || 0;
+  const shifted =
+    Math.abs(r.x - ($beforeX)) > 1.5 ||
+    Math.abs(r.y - ($beforeY)) > 1.5 ||
+    Math.abs(r.width - ($beforeWidth)) > 1.5 ||
+    Math.abs(r.height - ($beforeHeight)) > 1.5 ||
+    Math.abs(sx - ($beforeScrollX)) > 1.0 ||
+    Math.abs(sy - ($beforeScrollY)) > 1.0;
+  let overlapsActive = false;
+  if (active && active !== document.body && active !== el && active.getBoundingClientRect) {
+    const ar = active.getBoundingClientRect();
+    const pad = 4;
+    overlapsActive =
+      ar.right + sx + pad > ($clipX) &&
+      ar.left + sx - pad < ($clipX) + ($clipWidth) &&
+      ar.bottom + sy + pad > ($clipY) &&
+      ar.top + sy - pad < ($clipY) + ($clipHeight);
+  }
+  return { valid: true, shifted, stillFocused, overlapsActive };
 })();
 ''';

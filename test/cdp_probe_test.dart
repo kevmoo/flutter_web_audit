@@ -668,6 +668,157 @@ void main() {
       );
     });
   }, skip: _hasLocalChrome() ? false : 'No local Chrome binary installed');
+
+  _registerRegressionTests();
+}
+
+void _registerRegressionTests() {
+  test('dedupeStutteredLabels collapses newline and space variants', () {
+    final deduped = CdpProbe.dedupeStutteredLabels(const <String>[
+      'Bold (Ctrl+B)\nBold (Ctrl+B)',
+      'Bold (Ctrl+B) Bold (Ctrl+B)',
+      'Italic (Ctrl+I)   Italic (Ctrl+I)',
+      'Unique Label',
+    ]);
+    expect(deduped, <String>[
+      'Bold (Ctrl+B) Bold (Ctrl+B)',
+      'Italic (Ctrl+I) Italic (Ctrl+I)',
+    ]);
+  });
+
+  group('CdpProbe SSRF & live regressions', () {
+    late HttpServer mainServer;
+    late HttpServer secretServer;
+    var secretHits = 0;
+
+    setUp(() async {
+      secretHits = 0;
+      secretServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0)
+        ..listen((HttpRequest req) {
+          secretHits++;
+          req.response
+            ..headers.contentType = ContentType.html
+            ..write('<html><body>TOP_SECRET_INTERNAL_DATA</body></html>')
+            ..close();
+        });
+      mainServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0)
+        ..listen(
+          (HttpRequest req) => _handleRegressionRequest(req, secretServer.port),
+        );
+    });
+
+    tearDown(() async {
+      await mainServer.close(force: true);
+      await secretServer.close(force: true);
+    });
+
+    Future<void> blockSecretPort(Uri uri) async {
+      if (uri.port == secretServer.port) {
+        throw SsrfBlockedException(uri, 'Blocked internal test port.');
+      }
+    }
+
+    test('blocks HTTP 302 redirect and iframe SSRF via CDP Fetch', () async {
+      await expectLater(
+        () => CdpProbe.run(
+          Uri.parse('http://127.0.0.1:${mainServer.port}/redirect-ssrf'),
+          options: CdpProbeOptions(
+            allowPrivateIps: true,
+            uriValidator: blockSecretPort,
+            timeout: const Duration(seconds: 15),
+          ),
+        ),
+        throwsA(isA<SsrfBlockedException>()),
+      );
+      expect(secretHits, 0);
+
+      final subframeReport = await CdpProbe.run(
+        Uri.parse('http://127.0.0.1:${mainServer.port}/subframe-ssrf'),
+        options: CdpProbeOptions(
+          allowPrivateIps: true,
+          followIframe: false,
+          uriValidator: blockSecretPort,
+          timeout: const Duration(seconds: 10),
+        ),
+      );
+      expect(secretHits, 0);
+      expect(subframeReport.flutterReady, isFalse);
+    });
+
+    test('ignores decorative non-Flutter canvas on wrapper, parses Emscripten '
+        '_skwasm_* exports, checks shadow aria-labelledby, and preserves '
+        'boot timing order', () async {
+      final report = await CdpProbe.run(
+        Uri.parse('http://127.0.0.1:${mainServer.port}/wrapper-canvas'),
+        options: const CdpProbeOptions(
+          allowPrivateIps: true,
+          a11yFocus: true,
+          timeout: Duration(seconds: 20),
+        ),
+      );
+
+      expect(report.followedIframe, isTrue);
+      expect(
+        report.detectedIframeUrl,
+        'http://127.0.0.1:${mainServer.port}/flutter-app',
+      );
+      expect(report.flutterReady, isTrue);
+      expect(report.runtime.skwasmMultiThreaded, isTrue);
+      expect(report.runtime.skwasmIsWimp, isFalse);
+      expect(report.coldBoot.canvasMountMs, isNotNull);
+      expect(report.coldBoot.firstPostBootRafMs, isNotNull);
+      expect(
+        report.coldBoot.firstPostBootRafMs!,
+        greaterThanOrEqualTo(report.coldBoot.canvasMountMs!),
+      );
+      expect(
+        report.a11y.focusContrastSamples.any(
+          (FocusContrastSample s) =>
+              s.tag == 'flutter-view' || s.role == 'none' || s.role == 'group',
+        ),
+        isFalse,
+      );
+      expect(
+        report.a11y.unlabeledInputs.any((String s) => s.contains('shadow-inp')),
+        isFalse,
+      );
+    });
+  }, skip: _hasLocalChrome() ? false : 'No local Chrome binary installed');
+}
+
+void _handleRegressionRequest(HttpRequest req, int secretPort) {
+  final path = req.uri.path;
+  if (path == '/redirect-ssrf') {
+    req.response
+      ..statusCode = HttpStatus.found
+      ..headers.set('location', 'http://127.0.0.1:$secretPort/secret')
+      ..close();
+    return;
+  }
+  if (path == '/subframe-ssrf') {
+    req.response
+      ..headers.contentType = ContentType.html
+      ..write(
+        '<!doctype html><html><body> '
+        '<iframe src="http://127.0.0.1:$secretPort/secret"></iframe> '
+        '</body></html>',
+      )
+      ..close();
+    return;
+  }
+  if (path == '/wrapper-canvas') {
+    req.response
+      ..headers.contentType = ContentType.html
+      ..write(
+        '<!doctype html><html><body> '
+        '<canvas class="constellation-dust" width="1400" height="800"></canvas> '
+        '<iframe src="/flutter-app" width="1000" height="700"></iframe> '
+        '</body></html>',
+      )
+      ..close();
+    return;
+  }
+  _handleMockRequest(req);
 }
 
 void _handleMockRequest(HttpRequest request) {
@@ -767,7 +918,7 @@ const String _mockFlutterAppHtml = '''
   </head>
   <body>
     <script src="/cached-bundle.js"></script>
-    <flutter-view>
+    <flutter-view tabindex="0">
       <canvas width="400" height="200"></canvas>
       <flt-semantics-placeholder
         id="sem-trigger"
@@ -775,6 +926,7 @@ const String _mockFlutterAppHtml = '''
         aria-label="Enable accessibility"
       ></flt-semantics-placeholder>
       <flt-semantics-host id="sem-host"></flt-semantics-host>
+      <flt-glass-pane id="shadow-host"></flt-glass-pane>
       <flt-text-editing-host>
         <textarea
           style="position:fixed;left:-10000px;top:-10000px;width:1px;height:1px;"
@@ -784,10 +936,16 @@ const String _mockFlutterAppHtml = '''
     <script>
       window._flutter = { buildConfig: { engineRevision: 'testrev1' } };
       window._flutter_skwasmInstance = {
-        skwasm_isMultiThreaded: () => true,
-        skwasm_isWimp: () => false,
+        _skwasm_isMultiThreaded: () => 1,
+        _skwasm_isWimp: () => 0,
         HEAPU8: { byteLength: 4194304 },
       };
+      const shadowRoot = document
+        .getElementById('shadow-host')
+        .attachShadow({ mode: 'open' });
+      shadowRoot.innerHTML =
+        '<span id="shadow-lbl">Shadow Search</span>' +
+        '<input id="shadow-inp" type="text" aria-labelledby="shadow-lbl">';
       fetch('/assets/fonts/Demo.ttf', { cache: 'no-store' });
       fetch('/assets/fonts/Demo.ttf', { cache: 'no-store' });
       document.getElementById('sem-trigger').addEventListener('click', () => {
@@ -796,10 +954,12 @@ const String _mockFlutterAppHtml = '''
         host.innerHTML =
           '<flt-semantics role="menubar" style="display:block;width:1200px;height:700px">' +
           '  <flt-semantics role="main">' +
+          '    <flt-semantics id="non-interactive" role="none" tabindex="0" ' +
+          '      style="display:inline-block;width:40px;height:20px">x</flt-semantics>' +
           '    <flt-semantics id="btn-high" class="btn" role="button" ' +
           '      tabindex="0" aria-label="Save Document">Save</flt-semantics>' +
           '    <flt-semantics id="btn-m3" class="btn" role="button" ' +
-          '      tabindex="0" aria-label="Bold (Ctrl+B) Bold (Ctrl+B)">Bold</flt-semantics>' +
+          '      tabindex="0" aria-label="Bold (Ctrl+B)&#10;Bold (Ctrl+B)">Bold</flt-semantics>' +
           '    <flt-semantics id="btn-shift" class="btn" role="button" ' +
           '      tabindex="0" aria-label="Shift Button">Shift</flt-semantics>' +
           '    <input id="unlabeled-input" type="text">' +

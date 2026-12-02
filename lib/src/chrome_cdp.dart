@@ -361,6 +361,10 @@ class ChromeCdpSession {
   final String? _targetId;
   final StreamSubscription<String>? _stderrSubscription;
   StreamSubscription<WipEvent>? _notificationSubscription;
+  Future<void> Function(Uri uri)? _requestValidator;
+  String? _topFrameId;
+  Object? _topLevelInterceptionError;
+  final List<String> blockedRequestUrls = <String>[];
   bool _closed = false;
   bool _accessibilityEnabled = false;
 
@@ -375,6 +379,10 @@ class ChromeCdpSession {
 
   /// Profile directory if launched with an explicit `--user-data-dir`.
   Directory? get userDataDir => _userDataDir;
+
+  /// First validation error raised while intercepting a top-level document
+  /// navigation via [enableRequestInterception].
+  Object? get topLevelInterceptionError => _topLevelInterceptionError;
 
   final List<CdpNetworkRecord> requests = <CdpNetworkRecord>[];
   final Map<String, CdpNetworkRecord> _byId = <String, CdpNetworkRecord>{};
@@ -402,7 +410,8 @@ class ChromeCdpSession {
       explicitPath: options.chromeBinary,
       envVars: options.envVars,
     );
-    final args = buildChromeLaunchArgs(options);
+    final effectiveOptions = _applyLinuxCiSandboxFallback(options);
+    final args = buildChromeLaunchArgs(effectiveOptions);
     final env = buildChromeEnvironment();
     final process = await Process.start(binary, args, environment: env);
     unawaited(process.stdout.drain<void>());
@@ -590,6 +599,8 @@ class ChromeCdpSession {
         _onScriptParsed(params);
       case 'Page.frameNavigated':
         _onFrameNavigated(params);
+      case 'Fetch.requestPaused':
+        unawaited(_onFetchRequestPaused(params));
     }
   }
 
@@ -740,6 +751,137 @@ class ChromeCdpSession {
     serviceWorkerEvents.clear();
     parsedScripts.clear();
     navigations = 0;
+  }
+
+  /// Enables CDP `Fetch` request interception to validate every browser
+  /// navigation, redirect, subframe, and subresource request via [validateUri]
+  /// before Chrome contacts the target host.
+  Future<void> enableRequestInterception({
+    required Future<void> Function(Uri uri) validateUri,
+  }) async {
+    _requestValidator = validateUri;
+    _topLevelInterceptionError = null;
+    blockedRequestUrls.clear();
+    _topFrameId = await _fetchTopFrameId();
+    await _page.sendCommand('Fetch.enable', <String, Object?>{
+      'patterns': const <Map<String, Object?>>[
+        <String, Object?>{'urlPattern': '*', 'requestStage': 'Request'},
+      ],
+    });
+  }
+
+  Future<String?> _fetchTopFrameId() async {
+    try {
+      final response = await _page.sendCommand('Page.getFrameTree');
+      final tree = response.result?['frameTree'] as Map<String, Object?>?;
+      final frame = tree?['frame'] as Map<String, Object?>?;
+      return frame?['id'] as String?;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _onFetchRequestPaused(Map<String, Object?> params) async {
+    final requestId = params['requestId'] as String?;
+    if (requestId == null) return;
+    final validator = _requestValidator;
+    final request = params['request'] as Map<String, Object?>?;
+    final rawUrl = request?['url'] as String? ?? '';
+    if (validator == null || _isSafeInBrowserScheme(rawUrl)) {
+      await _safeContinueFetchRequest(requestId);
+      return;
+    }
+
+    final isTopLevel = _isTopLevelNavigationRequest(params);
+    final uri = Uri.tryParse(rawUrl);
+    if (uri == null) {
+      await _blockFetchRequest(
+        requestId,
+        rawUrl,
+        FormatException('Invalid URL: $rawUrl'),
+        isTopLevel: isTopLevel,
+      );
+      return;
+    }
+    try {
+      await validator(uri);
+      await _safeContinueFetchRequest(requestId);
+    } catch (error) {
+      await _blockFetchRequest(
+        requestId,
+        rawUrl,
+        error,
+        isTopLevel: isTopLevel,
+      );
+    }
+  }
+
+  bool _isTopLevelNavigationRequest(Map<String, Object?> params) {
+    final resourceType = params['resourceType'] as String?;
+    if (resourceType != 'Document') return false;
+    final frameId = params['frameId'] as String?;
+    return _topFrameId == null || frameId == _topFrameId;
+  }
+
+  static bool _isSafeInBrowserScheme(String rawUrl) {
+    final lower = rawUrl.toLowerCase();
+    return lower.startsWith('about:') ||
+        lower.startsWith('data:') ||
+        lower.startsWith('blob:');
+  }
+
+  Future<void> _safeContinueFetchRequest(String requestId) async {
+    if (_closed) return;
+    try {
+      await _page
+          .sendCommand('Fetch.continueRequest', <String, Object?>{
+            'requestId': requestId,
+          })
+          .timeout(const Duration(seconds: 5));
+    } catch (_) {}
+  }
+
+  Future<void> _blockFetchRequest(
+    String requestId,
+    String rawUrl,
+    Object error, {
+    required bool isTopLevel,
+  }) async {
+    blockedRequestUrls.add(rawUrl);
+    if (isTopLevel) {
+      _topLevelInterceptionError ??= error;
+    }
+    if (_closed) return;
+    try {
+      await _page
+          .sendCommand('Fetch.failRequest', <String, Object?>{
+            'requestId': requestId,
+            'errorReason': 'BlockedByClient',
+          })
+          .timeout(const Duration(seconds: 5));
+    } catch (_) {}
+  }
+
+  static ChromeLaunchOptions _applyLinuxCiSandboxFallback(
+    ChromeLaunchOptions options,
+  ) {
+    if (options.noSandbox || !Platform.isLinux) return options;
+    final env = Platform.environment;
+    final needsNoSandbox =
+        env['CI'] == 'true' || env['CHROME_NO_SANDBOX'] == '1';
+    if (!needsNoSandbox) return options;
+    return ChromeLaunchOptions(
+      width: options.width,
+      height: options.height,
+      userDataDir: options.userDataDir,
+      headless: options.headless,
+      noProxyServer: options.noProxyServer,
+      noSandbox: true,
+      extraFlags: options.extraFlags,
+      chromeBinary: options.chromeBinary,
+      envVars: options.envVars,
+      startupTimeout: options.startupTimeout,
+    );
   }
 
   /// Registers [source] to execute in every new document before page scripts.

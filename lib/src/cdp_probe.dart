@@ -40,6 +40,7 @@ final RegExp _stutteredLabelPattern = RegExp(
 );
 
 final RegExp _hasAsciiLetterPattern = RegExp('[a-zA-Z]');
+final RegExp _whitespaceRunPattern = RegExp(r'\s+');
 
 /// Configuration options for a Tier 1 [CdpProbe] execution.
 class CdpProbeOptions {
@@ -57,6 +58,7 @@ class CdpProbeOptions {
     this.extraChromeFlags = const <String>[],
     this.timeout = const Duration(seconds: 25),
     this.dnsLookup,
+    this.uriValidator,
   });
 
   final int width;
@@ -72,6 +74,10 @@ class CdpProbeOptions {
   final List<String> extraChromeFlags;
   final Duration timeout;
   final DnsLookup? dnsLookup;
+
+  /// Optional custom URI validator overriding [HttpFetcher.validateUri] for
+  /// both pre-launch checks and CDP `Fetch` request interception.
+  final Future<void> Function(Uri uri)? uriValidator;
 }
 
 /// Active Flutter web runtime and graphics capabilities observed in Chrome.
@@ -678,8 +684,10 @@ class CdpProbe {
 
       WarmReloadMetrics? warmMetrics;
       if (options.warm && warmProfileDir != null && cold.flutterReady) {
+        final warmUri = _resolveNavigatedUri(cold.finalUrl, targetUrl);
+        await _validateTargetUri(warmUri);
         warmMetrics = await _runWarmPass(
-          targetUrl: targetUrl,
+          targetUrl: warmUri,
           userDataDir: warmProfileDir,
           coldWireBytes: cold.coldBoot.wireBytes,
         );
@@ -739,6 +747,11 @@ class CdpProbe {
   }
 
   Future<void> _validateTargetUri(Uri uri) async {
+    final custom = options.uriValidator;
+    if (custom != null) {
+      await custom(uri);
+      return;
+    }
     final fetcher = HttpFetcher(
       allowPrivateIps: options.allowPrivateIps,
       timeout: options.timeout,
@@ -748,6 +761,16 @@ class CdpProbe {
       await fetcher.validateUri(uri);
     } finally {
       fetcher.close();
+    }
+  }
+
+  bool get _shouldInterceptRequests =>
+      !options.allowPrivateIps || options.uriValidator != null;
+
+  void _rethrowIfTopLevelBlocked(ChromeCdpSession session) {
+    final error = session.topLevelInterceptionError;
+    if (error != null) {
+      Error.throwWithStackTrace(error, StackTrace.current);
     }
   }
 
@@ -777,18 +800,29 @@ class CdpProbe {
       options: _buildLaunchOptions(targetUrl, userDataDir: userDataDir),
     );
     try {
+      if (_shouldInterceptRequests) {
+        await session.enableRequestInterception(
+          validateUri: _validateTargetUri,
+        );
+      }
       await session.addScriptToEvaluateOnNewDocument(coldBootMonitorScript);
       await session.navigate(targetUrl);
       final readiness = await _waitForReadiness(session, options.timeout);
+      _rethrowIfTopLevelBlocked(session);
 
-      final iframes = _extractCandidateIframes(readiness.iframes, targetUrl);
+      final effectiveUri = _resolveNavigatedUri(readiness.href, targetUrl);
+      if (effectiveUri != targetUrl) {
+        await _validateTargetUri(effectiveUri);
+      }
+
+      final iframes = _extractCandidateIframes(readiness.iframes, effectiveUri);
       final detectedIframe = iframes.isNotEmpty ? iframes.first : null;
       final followUri = _pickFollowableIframe(
         allowFollowIframe: allowFollowIframe,
         allowCrossOriginIframe: options.allowCrossOriginIframe,
         hasFlutterView: readiness.hasFlutterView,
         flutterReady: readiness.ready,
-        targetUrl: targetUrl,
+        targetUrl: effectiveUri,
         detectedIframeUrl: detectedIframe,
       );
       if (followUri != null) {
@@ -799,6 +833,7 @@ class CdpProbe {
       }
 
       final rawFp = await _evalMap(session, runtimeFingerprintScript);
+      _rethrowIfTopLevelBlocked(session);
       final loadedUrls = session.requests
           .map((CdpNetworkRecord r) => r.url)
           .toList();
@@ -814,7 +849,7 @@ class CdpProbe {
         skwasmLinearHeapBytes: runtime.skwasmLinearHeapBytes,
       );
       final a11y = await _runA11yAudit(session);
-      final href = _asNonEmptyString(rawFp['href']) ?? targetUrl.toString();
+      final href = _asNonEmptyString(rawFp['href']) ?? effectiveUri.toString();
 
       return _ColdPassResult(
         finalUrl: href,
@@ -841,9 +876,15 @@ class CdpProbe {
       options: _buildLaunchOptions(targetUrl, userDataDir: userDataDir),
     );
     try {
+      if (_shouldInterceptRequests) {
+        await session.enableRequestInterception(
+          validateUri: _validateTargetUri,
+        );
+      }
       await session.addScriptToEvaluateOnNewDocument(coldBootMonitorScript);
       await session.navigate(targetUrl);
       await _waitForReadiness(session, options.timeout);
+      _rethrowIfTopLevelBlocked(session);
       final rawFp = await _evalMap(session, runtimeFingerprintScript);
       return _buildWarmReloadMetrics(
         coldWireBytes: coldWireBytes,
@@ -860,32 +901,21 @@ class CdpProbe {
     Duration timeout,
   ) async {
     final deadline = DateTime.now().add(timeout);
-    DateTime? nonFlutterCompleteAt;
+    final tracker = _ReadinessSettleTracker();
     var last = const _ReadinessSnapshot.empty();
 
     while (DateTime.now().isBefore(deadline)) {
+      _rethrowIfTopLevelBlocked(session);
       last = await _pollReadinessOnce(session);
+      _rethrowIfTopLevelBlocked(session);
       if (last.ready) {
         return _waitForPostBootRaf(session, last, deadline);
       }
-      if (last.readyState == 'complete' && !last.hasFlutterScripts) {
-        nonFlutterCompleteAt ??= DateTime.now();
-        if (_hasNonFlutterSettled(nonFlutterCompleteAt, last)) {
-          return last;
-        }
-      }
+      final settled = tracker.checkSettled(last);
+      if (settled != null) return settled;
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }
     return last;
-  }
-
-  static bool _hasNonFlutterSettled(
-    DateTime completeAt,
-    _ReadinessSnapshot snap,
-  ) {
-    final elapsedMs = DateTime.now().difference(completeAt).inMilliseconds;
-    final settleMs = snap.iframes.isNotEmpty ? 900 : 2500;
-    return elapsedMs >= settleMs;
   }
 
   Future<_ReadinessSnapshot> _waitForPostBootRaf(
@@ -923,6 +953,10 @@ class CdpProbe {
     final dom = await _evalMap(session, inspectDomA11yScript);
     final focusableCount = _asIntOrNull(dom['focusableCount']) ?? 0;
 
+    final focusSamples = options.a11yFocus
+        ? await _sampleFocusContrast(session, dom['focusableControls'])
+        : const <FocusContrastSample>[];
+
     final keyboardSteps = await _runKeyboardTraversal(session);
     final trap = detectKeyboardTrap(
       keyboardSteps,
@@ -934,10 +968,6 @@ class CdpProbe {
       readSilentReparentBlursScript,
     );
     final silentBlurs = _extractSilentBlurs(rawSilentBlurs);
-
-    final focusSamples = options.a11yFocus
-        ? await _sampleFocusContrast(session, dom['focusableControls'])
-        : const <FocusContrastSample>[];
 
     return _assembleA11ySummary(
       activation: activation,
@@ -1033,6 +1063,215 @@ class CdpProbe {
   }
 
   Future<List<FocusContrastSample>> _sampleFocusContrast(
+    ChromeCdpSession session,
+    Object? rawControls,
+  ) async {
+    final tabSamples = await _sampleFocusContrastViaTab(session);
+    if (tabSamples.isNotEmpty) {
+      await _safeEval(session, focusResetScript);
+      return tabSamples;
+    }
+    return _sampleFocusContrastViaDomFocus(session, rawControls);
+  }
+
+  Future<List<FocusContrastSample>> _sampleFocusContrastViaTab(
+    ChromeCdpSession session,
+  ) async {
+    await _safeEval(session, focusResetScript);
+    final samples = <FocusContrastSample>[];
+    final seenKeys = <String>{};
+    var staleSteps = 0;
+    var needsTab = true;
+
+    for (var step = 0; step < 24 && samples.length < 12; step++) {
+      if (needsTab) {
+        await _dispatchTabKey(session);
+      }
+      final focused = await _evalMap(session, inspectTabFocusedControlScript);
+      final targetKey = _asNonEmptyString(focused['targetKey']);
+      if (focused['eligible'] != true ||
+          targetKey == null ||
+          !seenKeys.add(targetKey)) {
+        staleSteps++;
+        needsTab = true;
+        if (staleSteps >= 6) break;
+        continue;
+      }
+      staleSteps = 0;
+      if (focused['shiftedOnFocus'] == true) {
+        samples.add(_skippedFocusSample(focused, 'element_shifted_on_focus'));
+        needsTab = true;
+        continue;
+      }
+      final outcome = await _measureFocusedControlAndTabOff(session, focused);
+      samples.add(outcome.sample);
+      needsTab = outcome.needsFreshTab;
+    }
+    return samples;
+  }
+
+  static FocusContrastSample _skippedFocusSample(
+    Map<Object?, Object?> focused,
+    String reason,
+  ) => FocusContrastSample(
+    tag: _asNonEmptyString(focused['tag']) ?? 'unknown',
+    id: _asNonEmptyString(focused['id']) ?? '',
+    role: _asNonEmptyString(focused['role']) ?? '',
+    ariaLabel: _asNonEmptyString(focused['ariaLabel']) ?? '',
+    skipped: true,
+    skipReason: reason,
+  );
+
+  Future<void> _dispatchTabKey(ChromeCdpSession session) async {
+    await _safeEval(session, snapshotPreFocusRectsScript);
+    try {
+      await session.dispatchKey(
+        key: 'Tab',
+        code: 'Tab',
+        windowsVirtualKeyCode: 9,
+      );
+    } on Exception {
+      // Ignore transient CDP input errors on closing targets.
+    }
+  }
+
+  Future<({FocusContrastSample sample, bool needsFreshTab})>
+  _measureFocusedControlAndTabOff(
+    ChromeCdpSession session,
+    Map<Object?, Object?> focused,
+  ) async {
+    final tag = _asNonEmptyString(focused['tag']) ?? 'unknown';
+    final id = _asNonEmptyString(focused['id']) ?? '';
+    final role = _asNonEmptyString(focused['role']) ?? '';
+    final ariaLabel = _asNonEmptyString(focused['ariaLabel']) ?? '';
+    final clip = _buildClampedClip(focused);
+    if (clip == null) {
+      return (
+        sample: FocusContrastSample(
+          tag: tag,
+          id: id,
+          role: role,
+          ariaLabel: ariaLabel,
+          skipped: true,
+          skipReason: 'outside_viewport',
+        ),
+        needsFreshTab: true,
+      );
+    }
+    try {
+      final focusedPng = await session.captureScreenshot(clip: clip);
+      await _dispatchTabKey(session);
+      final unfocus = await _verifyUnfocusedAfterTab(session, focused, clip);
+      if (!unfocus.ok) {
+        return (
+          sample: FocusContrastSample(
+            tag: tag,
+            id: id,
+            role: role,
+            ariaLabel: ariaLabel,
+            skipped: true,
+            skipReason: unfocus.skipReason,
+          ),
+          needsFreshTab: unfocus.usedBlur,
+        );
+      }
+      final unfocusedPng = await session.captureScreenshot(clip: clip);
+      final diff = computePngFocusContrast(unfocusedPng, focusedPng);
+      if (diff == null) {
+        return (
+          sample: FocusContrastSample(
+            tag: tag,
+            id: id,
+            role: role,
+            ariaLabel: ariaLabel,
+            skipped: true,
+            skipReason: 'png_decode_unavailable',
+          ),
+          needsFreshTab: unfocus.usedBlur,
+        );
+      }
+      return (
+        sample: FocusContrastSample(
+          tag: tag,
+          id: id,
+          role: role,
+          ariaLabel: ariaLabel,
+          contrastRatio: diff.contrastRatio,
+          changedPixelCount: diff.changedPixels,
+        ),
+        needsFreshTab: unfocus.usedBlur,
+      );
+    } catch (e) {
+      return (
+        sample: FocusContrastSample(
+          tag: tag,
+          id: id,
+          role: role,
+          ariaLabel: ariaLabel,
+          skipped: true,
+          skipReason: 'capture_error: $e',
+        ),
+        needsFreshTab: true,
+      );
+    }
+  }
+
+  Future<({bool ok, bool usedBlur, String? skipReason})>
+  _verifyUnfocusedAfterTab(
+    ChromeCdpSession session,
+    Map<Object?, Object?> focused,
+    Map<String, Object?> clip,
+  ) async {
+    var state = await _evalVerifyUnfocused(
+      session,
+      focused,
+      clip,
+      forceBlur: false,
+    );
+    var usedBlur = false;
+    if (state['valid'] == true &&
+        (state['stillFocused'] == true || state['overlapsActive'] == true)) {
+      usedBlur = true;
+      state = await _evalVerifyUnfocused(
+        session,
+        focused,
+        clip,
+        forceBlur: true,
+      );
+    }
+    if (state['valid'] != true || state['shifted'] == true) {
+      return (
+        ok: false,
+        usedBlur: usedBlur,
+        skipReason: 'element_shifted_on_focus',
+      );
+    }
+    return (ok: true, usedBlur: usedBlur, skipReason: null);
+  }
+
+  Future<Map<Object?, Object?>> _evalVerifyUnfocused(
+    ChromeCdpSession session,
+    Map<Object?, Object?> focused,
+    Map<String, Object?> clip, {
+    required bool forceBlur,
+  }) => _evalMap(
+    session,
+    buildVerifyUnfocusedClipScript(
+      beforeX: _asDouble(focused['x']),
+      beforeY: _asDouble(focused['y']),
+      beforeWidth: _asDouble(focused['width']),
+      beforeHeight: _asDouble(focused['height']),
+      beforeScrollX: _asDouble(focused['scrollX']),
+      beforeScrollY: _asDouble(focused['scrollY']),
+      clipX: _asDouble(clip['x']),
+      clipY: _asDouble(clip['y']),
+      clipWidth: _asDouble(clip['width']),
+      clipHeight: _asDouble(clip['height']),
+      forceBlur: forceBlur,
+    ),
+  );
+
+  Future<List<FocusContrastSample>> _sampleFocusContrastViaDomFocus(
     ChromeCdpSession session,
     Object? rawControls,
   ) async {
@@ -1747,6 +1986,20 @@ class CdpProbe {
     return false;
   }
 
+  /// Filters [labels] to stuttered duplicates and collapses whitespace variants
+  /// (such as DOM newline vs AXTree space-collapsed duplicates).
+  static List<String> dedupeStutteredLabels(Iterable<String> labels) {
+    final unique = <String>{};
+    for (final raw in labels) {
+      if (!isStutteredLabel(raw)) continue;
+      final normalized = raw.trim().replaceAll(_whitespaceRunPattern, ' ');
+      if (normalized.isNotEmpty) {
+        unique.add(normalized);
+      }
+    }
+    return unique.toList()..sort();
+  }
+
   /// Detects a WCAG 2.1.2 keyboard focus trap from recorded [steps].
   ///
   /// Requires at least two focusable controls on the page so single-control
@@ -1918,12 +2171,41 @@ class _ColdPassResult {
   final A11yProbeSummary a11y;
 }
 
+class _ReadinessSettleTracker {
+  DateTime? _nonFlutterCompleteAt;
+  DateTime? _htmlRendererCompleteAt;
+
+  _ReadinessSnapshot? checkSettled(_ReadinessSnapshot snap) {
+    if (snap.hasFlutterView &&
+        !snap.hasCanvas &&
+        snap.readyState == 'complete') {
+      _htmlRendererCompleteAt ??= DateTime.now();
+      if (_elapsedMs(_htmlRendererCompleteAt!) >= 4000) {
+        return snap.withReady(true);
+      }
+    }
+    if (snap.readyState == 'complete' && !snap.hasFlutterScripts) {
+      _nonFlutterCompleteAt ??= DateTime.now();
+      final settleMs = snap.iframes.isNotEmpty ? 900 : 2500;
+      if (_elapsedMs(_nonFlutterCompleteAt!) >= settleMs) {
+        return snap;
+      }
+    }
+    return null;
+  }
+
+  static int _elapsedMs(DateTime since) =>
+      DateTime.now().difference(since).inMilliseconds;
+}
+
 class _ReadinessSnapshot {
   const _ReadinessSnapshot({
     required this.ready,
     required this.hasFlutterView,
+    required this.hasCanvas,
     required this.hasFlutterScripts,
     required this.readyState,
+    required this.href,
     required this.firstPostBootRafMs,
     required this.iframes,
   });
@@ -1931,8 +2213,10 @@ class _ReadinessSnapshot {
   const _ReadinessSnapshot.empty()
     : ready = false,
       hasFlutterView = false,
+      hasCanvas = false,
       hasFlutterScripts = false,
       readyState = 'loading',
+      href = null,
       firstPostBootRafMs = null,
       iframes = const <Map<Object?, Object?>>[];
 
@@ -1944,19 +2228,43 @@ class _ReadinessSnapshot {
     return _ReadinessSnapshot(
       ready: map['ready'] == true,
       hasFlutterView: map['hasFlutterView'] == true,
+      hasCanvas: map['hasCanvas'] == true,
       hasFlutterScripts: map['hasFlutterScripts'] == true,
       readyState: _asNonEmptyString(map['readyState']) ?? 'loading',
+      href: _asNonEmptyString(map['href']),
       firstPostBootRafMs: _asIntOrNull(map['firstPostBootRafMs']),
       iframes: frames,
     );
   }
 
+  _ReadinessSnapshot withReady(bool value) => _ReadinessSnapshot(
+    ready: value,
+    hasFlutterView: hasFlutterView,
+    hasCanvas: hasCanvas,
+    hasFlutterScripts: hasFlutterScripts,
+    readyState: readyState,
+    href: href,
+    firstPostBootRafMs: firstPostBootRafMs,
+    iframes: iframes,
+  );
+
   final bool ready;
   final bool hasFlutterView;
+  final bool hasCanvas;
   final bool hasFlutterScripts;
   final String readyState;
+  final String? href;
   final int? firstPostBootRafMs;
   final List<Map<Object?, Object?>> iframes;
+}
+
+Uri _resolveNavigatedUri(String? href, Uri fallback) {
+  if (href == null || href.isEmpty || href == 'about:blank') {
+    return fallback;
+  }
+  final parsed = Uri.tryParse(href);
+  if (parsed == null || !parsed.hasScheme) return fallback;
+  return parsed;
 }
 
 ColdBootMetrics _buildColdBootMetrics({
@@ -2069,7 +2377,7 @@ A11yProbeSummary _assembleA11ySummary({
     ...axInfo.names,
     ..._extractStringList(dom['candidateLabels']),
   };
-  final stuttered = allLabels.where(CdpProbe.isStutteredLabel).toList()..sort();
+  final stuttered = CdpProbe.dedupeStutteredLabels(allLabels);
 
   final unlabeled = _extractUnlabeledInputs(dom['unlabeledInputs']);
   final offscreenIme = _extractOffscreenImeInputs(dom['textEditingInputs']);
@@ -2191,6 +2499,8 @@ Map<String, Object?>? _buildClampedClip(Map<Object?, Object?> prep) {
   const pad = 4.0;
   final vw = _asDouble(prep['viewportWidth']);
   final vh = _asDouble(prep['viewportHeight']);
+  final sx = _asDouble(prep['scrollX']);
+  final sy = _asDouble(prep['scrollY']);
   final rawX = _asDouble(prep['x']);
   final rawY = _asDouble(prep['y']);
   final rawW = _asDouble(prep['width']);
@@ -2205,8 +2515,8 @@ Map<String, Object?>? _buildClampedClip(Map<Object?, Object?> prep) {
   final height = bottom - y;
   if (width < 4 || height < 4) return null;
   return <String, Object?>{
-    'x': x,
-    'y': y,
+    'x': x + sx,
+    'y': y + sy,
     'width': width,
     'height': height,
     'scale': 1,

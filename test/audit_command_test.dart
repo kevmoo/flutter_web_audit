@@ -139,7 +139,7 @@ void main() {
         a11y: A11yProbeSummary(),
         findings: <AuditFinding>[
           AuditFinding(
-            id: 'PR-A11Y-05',
+            id: 'PR-A11Y-06',
             severity: FindingSeverity.info,
             owner: FindingOwner.platform,
             category: 'accessibility',
@@ -175,7 +175,7 @@ void main() {
       expect(md, contains('Resolved Wrapper Target'));
       expect(md, contains('Software WebGL rendering detected'));
       expect(md, contains('[WASM-01]'));
-      expect(md, contains('[PR-A11Y-05]'));
+      expect(md, contains('[PR-A11Y-06]'));
     });
   });
 
@@ -231,6 +231,7 @@ void _handleMockWrapperRequest(HttpRequest req) {
       ..headers.set('cache-control', 'no-cache')
       ..write(
         '<!doctype html><html><body> '
+        '<canvas class="constellation-dust" width="1400" height="800"></canvas> '
         '<iframe src="/app/" width="100%" height="600"></iframe> '
         '</body></html>',
       )
