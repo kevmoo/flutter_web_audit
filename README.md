@@ -1,6 +1,7 @@
 CLI, library, and agent skill to audit deployed Flutter web and WebAssembly
 (`--wasm`) applications—covering static Wasm binary inspection, payload sizes,
-HTTP caching headers, and Firebase Hosting `--web-content-hash` configuration.
+headless Chrome CDP runtime and accessibility probing, HTTP caching headers, and
+Firebase Hosting `--web-content-hash` configuration.
 
 ## Install
 
@@ -21,8 +22,10 @@ a cheap-first 4-tier audit funnel:
 1. **Tier 0 (Static, `< 5s`, 0 Chrome)**: run
    `flutter_web_audit static --json <url>` first and inspect the compact JSON
    scorecard.
-2. **Tier 1 (Chrome CDP)**: escalate only for wrapper/SPA resolution or live
-   boot, renderer (`skwasm` vs. `canvaskit`), accessibility, and IME checks.
+2. **Tier 1 (Chrome CDP)**: escalate to `flutter_web_audit probe --json <url>`
+   (with optional `--warm`, `--a11y-focus`), or run Tier 0 -> Tier 1 end-to-end
+   with `flutter_web_audit audit --json <url>` (auto-following wrapper
+   `<iframe>` targets and tagging SwiftShader software rendering).
 3. **Tier 2 (White-Box Source)**: trigger targeted local size, asset, or V8 CPU
    profiling only when source is available.
 4. **Tier 3 (Synthesis)**: split **App-Actionable Wins** from **Platform Rough
@@ -60,8 +63,8 @@ Options:
 - `-u, --url`: Target URL (also accepted as a positional argument).
 - `--json`: Emit compact machine-readable JSON instead of the Markdown
   scorecard.
-- `--[no-]content-hash`: Enforce strict `--web-content-hash` rules even when no
-  hashed assets or `precache_manifest.json` are detected (default: auto-detect).
+- `--[no-]content-hash`: Enforce strict `--web-content-hash` rules even when
+  unhashed entrypoints are served (default: off; hashed builds auto-detected).
 - `--allow-private-ips`: Allow auditing loopback, private, and link-local IPs
   (default: off for SSRF protection).
 - `--[no-]wasm`: Require a `dart2wasm` build target in `flutter_bootstrap.js`
@@ -70,6 +73,81 @@ Options:
 
 Exit codes: `0` (no `fail` findings), `1` (at least one `fail` finding or fatal
 error), `64` (invalid usage).
+
+### `probe`
+
+Runs a Tier 1 headless Chrome CDP runtime, boot-timing, and accessibility/IME
+probe against a deployed Flutter web URL:
+
+- Measures cold boot timing (`<flutter-view>`, `<canvas>`, first post-boot
+  `rAF`), wire bytes, duplicate asset fetches, V8/Skwasm heap usage, and active
+  runtime fingerprint (`skwasm` vs. `canvaskit`, `crossOriginIsolated`, and
+  WebGL2 renderer—tagging SwiftShader/software rendering so software stalls are
+  never blamed on app code).
+- Activates `<flt-semantics-placeholder>` to audit CDP
+  `Accessibility.getFullAXTree` and `<flt-semantics>` nodes (missing structural
+  roles, stuttered labels, unlabeled inputs, root `menubar`), checks
+  `<flt-text-editing-host>` for off-screen IME traps, and dispatches real CDP
+  `Tab`/`Shift+Tab`/`Escape` events to detect keyboard traps (`WCAG 2.1.2`) and
+  `silentReparentBlur` focus drops.
+- Supports optional 2-launch cold vs. warm disk-cache reload comparison
+  (`--warm`) and WCAG 1.4.11 canvas focus-ring contrast sampling
+  (`--a11y-focus`).
+
+```sh
+flutter_web_audit probe https://example.web.app
+flutter_web_audit probe --json --warm --a11y-focus https://example.web.app
+```
+
+Options:
+
+- `-u, --url`: Target URL (also accepted as a positional argument).
+- `--json`: Emit compact machine-readable JSON report.
+- `--warm`: Run 2-launch cold + warm disk-cache comparison using a shared temp
+  `--user-data-dir` (default: off).
+- `--a11y-focus`: Sample up to 12 focusable controls for WCAG 1.4.11 canvas
+  focus-ring contrast (default: off).
+- `--viewport`: Viewport `<width>x<height>` (default: `1440x900`).
+- `--chrome-binary`: Explicit path to Chrome/Chromium executable (auto-detected
+  from `CHROME_EXECUTABLE` and standard local installs when omitted).
+- `--allow-private-ips`: Allow probing loopback, private, and link-local IPs
+  (default: off for SSRF protection).
+- `--timeout`: Readiness/probe timeout in seconds (default: `25`).
+
+Exit codes: `0` (no `fail` findings), `1` (at least one `fail` finding, SSRF
+block, or Chrome/probe error), `64` (invalid usage).
+
+### `audit`
+
+Umbrella command that runs Tier 0 `static` first and then Tier 1 `probe`,
+automatically following detected wrapper `<iframe>` URLs when
+`needs_tier1_wrapper_resolution` is flagged:
+
+```sh
+flutter_web_audit audit https://example.web.app
+flutter_web_audit audit --json --warm --a11y-focus https://example.web.app
+```
+
+Options:
+
+- `-u, --url`: Target URL (also accepted as a positional argument).
+- `--json`: Emit combined compact machine-readable JSON report.
+- `--[no-]content-hash`: Enforce strict `--web-content-hash` checks even when
+  unhashed entrypoints are served (default: off).
+- `--[no-]wasm`: Require a WebAssembly (`dart2wasm`) build target in
+  `flutter_bootstrap.js` (default: on).
+- `--warm`: Run 2-launch cold + warm disk-cache comparison in Tier 1 (default:
+  off).
+- `--a11y-focus`: Run WCAG 1.4.11 focus-ring contrast sampling in Tier 1
+  (default: off).
+- `--viewport`: Viewport `<width>x<height>` (default: `1440x900`).
+- `--chrome-binary`: Explicit path to Chrome/Chromium executable.
+- `--allow-private-ips`: Allow auditing loopback, private, and link-local IPs
+  (default: off for SSRF protection).
+- `--timeout`: Probe/request timeout in seconds (default: `25`).
+
+Exit codes: `0` (no `fail` findings across Tier 0 + Tier 1), `1` (at least one
+`fail` finding, SSRF block, or HTTP/Chrome error), `64` (invalid usage).
 
 ### `check`
 

@@ -15,7 +15,9 @@ void main(List<String> args) {
             )
             ..addCommand(FbConfigCommand())
             ..addCommand(CheckCommand())
-            ..addCommand(StaticCommand());
+            ..addCommand(StaticCommand())
+            ..addCommand(ProbeCommand())
+            ..addCommand(AuditCommand());
 
       runner.argParser.addFlag(
         'verbose',

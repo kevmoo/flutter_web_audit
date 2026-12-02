@@ -1,6 +1,11 @@
+export 'src/audit_report.dart';
 export 'src/build_config_parser.dart';
+export 'src/cdp_probe.dart';
+export 'src/chrome_cdp.dart';
+export 'src/commands/audit_command.dart';
 export 'src/commands/check_command.dart';
 export 'src/commands/fb_config_command.dart';
+export 'src/commands/probe_command.dart';
 export 'src/commands/static_command.dart';
 export 'src/findings.dart';
 export 'src/firebase_config.dart';

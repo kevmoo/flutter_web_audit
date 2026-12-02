@@ -1,5 +1,17 @@
 ## 0.0.2-wip
 
+- Add the `probe` Tier 1 Chrome CDP command (`flutter_web_audit probe`,
+  supporting `--json`, `--warm`, `--a11y-focus`, `--viewport`,
+  `--chrome-binary`, `--allow-private-ips`, and `--timeout`) for live cold/warm
+  boot timing, guarded renderer fingerprinting with SwiftShader tagging,
+  accessibility/AX-tree and off-screen IME checks, keyboard-trap and
+  `silentReparentBlur` detection, and optional WCAG 1.4.11 canvas focus-ring
+  contrast sampling.
+- Add the `audit` umbrella command (`flutter_web_audit audit`) chaining Tier 0
+  `static` and Tier 1 `probe` with automatic wrapper `<iframe>` follow-through.
+- Export shared `ChromeCdpSession` and `resolveChromeBinary` APIs backed by
+  `webkit_inspection_protocol` and migrate `tool/content_hash_check` onto the
+  shared CDP runner.
 - Add the `static` Tier 0 audit command (`flutter_web_audit static`, supporting
   `--json`, `--[no-]content-hash`, `--allow-private-ips`, `--[no-]wasm`, and
   `--timeout`) with SSRF-protected HTTP fetching, Brotli wire-size measurement,
@@ -8,7 +20,8 @@
   base64 fonts, inline SVG paths, and eager grammar clusters),
   `FontManifest.json` auditing, and owner-split (`app` vs. `platform`) reports.
 - Add the reusable `skills/flutter-web-audit/SKILL.md` agent skill documenting
-  the cheap-first 4-tier Flutter Web/Wasm audit funnel.
+  the cheap-first 4-tier Flutter Web/Wasm audit funnel (`static`, `probe`, and
+  `audit`).
 - Rename package from `flutter_web_cache_check` to `flutter_web_audit` (adding
   the `flutter_web_audit` executable) and move the empirical harness from
   `tool/redteam_harness` to `tool/content_hash_check`.

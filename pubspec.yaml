@@ -16,6 +16,7 @@ dependencies:
   http: ^1.6.0
   path: ^1.9.1
   stack_trace: ^1.12.1
+  webkit_inspection_protocol: ^1.2.1
 
 dev_dependencies:
   dart_flutter_team_lints: ^3.0.0
