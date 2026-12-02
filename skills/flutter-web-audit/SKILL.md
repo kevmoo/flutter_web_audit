@@ -50,17 +50,29 @@ exposure. Stop here when those answer the user's question.
 Escalate to Chrome CDP only when `needs_tier1_wrapper_resolution` is `true`
 (JS-hydrated SPA or wrapper iframe) or when live runtime checks are needed:
 
-- **Boot & renderer**: measure real startup timeline and active renderer
-  (`skwasm` vs. `canvaskit`, multi-threaded vs. single-threaded fallback).
-- **Accessibility**: activate `<flt-semantics-placeholder>` before inspecting
-  the ARIA/accessibility tree for missing labels, roles, or focus traps.
-- **Text input & IME**: verify `<flt-text-editing-host>` geometry and focus
-  alignment during text editing.
+```sh
+flutter_web_audit probe --json <url>
+# Optional warm disk-cache reload + WCAG 1.4.11 focus-ring contrast:
+flutter_web_audit probe --json --warm --a11y-focus <url>
+# Or run Tier 0 -> Tier 1 end-to-end (auto-follows wrapper iframes):
+flutter_web_audit audit --json <url>
+```
+
+Useful flags: `--warm` (2-launch cold vs. warm disk-cache comparison),
+`--a11y-focus` (WCAG 1.4.11 canvas focus-ring contrast), `--viewport <WxH>`
+(default `1440x900`), `--chrome-binary <path>`, `--allow-private-ips`, and
+`--timeout <seconds>` (default `25`).
+
+Tier 1 automates cold/warm boot timing, active renderer fingerprinting (`skwasm`
+vs. `canvaskit`, `crossOriginIsolated`), `<flt-semantics-placeholder>`
+activation + AX tree checks, `<flt-text-editing-host>` off-screen IME checks,
+and CDP keyboard-trap / `silentReparentBlur` detection.
 
 > [!NOTE]
 >
-> Headless Chrome renders with software SwiftShader. Never cite headless frame
-> times or FPS as hardware GPU performance.
+> Headless Chrome renders with software SwiftShader. `probe` and `audit` tag
+> software rendering and downgrade software long-task stalls; never cite
+> headless frame times or FPS as hardware GPU performance.
 
 ## Tier 2: White-Box Source Only
 
@@ -81,7 +93,7 @@ indicated by Tier 0 or Tier 1 findings:
 Avoid premature multi-worker fan-out; complete Tier 0 (and targeted Tier 1 when
 required) in one pass before delegating deep Tier 2 dives.
 
-Group final findings cleanly into two sections matching Tier 0 `owner` values:
+Group final findings cleanly into two sections matching Tier 0/1 `owner` values:
 
 1. **App-Actionable Wins (`owner: "app"`)**: rank by KB saved, ms saved, or WCAG
    impact, with concrete fixes.

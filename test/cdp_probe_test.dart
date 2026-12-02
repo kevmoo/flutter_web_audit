@@ -1,0 +1,943 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_web_audit/src/cdp_a11y_scripts.dart';
+import 'package:flutter_web_audit/src/cdp_probe.dart';
+import 'package:flutter_web_audit/src/chrome_cdp.dart';
+import 'package:flutter_web_audit/src/findings.dart';
+import 'package:flutter_web_audit/src/http_fetcher.dart';
+import 'package:test/test.dart';
+
+bool _hasLocalChrome() {
+  try {
+    resolveChromeBinary();
+    return true;
+  } on ChromeLaunchException {
+    return false;
+  }
+}
+
+void main() {
+  group('Pre-launch SSRF guard', () {
+    test('blocks non-http(s) schemes before resolving Chrome binary', () async {
+      const blockedSchemes = <String>[
+        'file:///etc/passwd',
+        'chrome://settings',
+        'javascript:alert(1)',
+        'data:text/html,<h1>hi</h1>',
+        'ftp://example.com/file',
+      ];
+      for (final raw in blockedSchemes) {
+        await expectLater(
+          () => CdpProbe.run(
+            Uri.parse(raw),
+            options: const CdpProbeOptions(
+              allowPrivateIps: true,
+              chromeBinary: '/nonexistent/chrome/binary',
+            ),
+          ),
+          throwsA(isA<SsrfBlockedException>()),
+          reason: 'Expected SSRF rejection before Chrome launch for $raw',
+        );
+      }
+    });
+
+    test('blocks loopback, private, link-local, metadata, 6to4, Teredo, '
+        'and NAT64 IPs when allowPrivateIps is false', () async {
+      const blockedTargets = <String>[
+        'http://127.0.0.1:8080/',
+        'http://10.0.0.1/',
+        'http://169.254.169.254/latest/meta-data/',
+        'http://172.16.0.1/',
+        'http://192.168.1.1/',
+        'http://[::1]:8080/',
+        'http://[::ffff:127.0.0.1]/',
+        'http://[2002:7f00:0001::1]/',
+        'http://[2001:0000:4136:e378:8000:63bf:3fff:fdd2]/',
+        'http://[64:ff9b::127.0.0.1]/',
+      ];
+      for (final raw in blockedTargets) {
+        await expectLater(
+          () => CdpProbe.run(
+            Uri.parse(raw),
+            options: const CdpProbeOptions(
+              chromeBinary: '/nonexistent/chrome/binary',
+            ),
+          ),
+          throwsA(isA<SsrfBlockedException>()),
+          reason: 'Expected SSRF block before Chrome launch for $raw',
+        );
+      }
+    });
+
+    test('blocks hostnames resolving via DNS to private IPs before '
+        'launching Chrome', () async {
+      await expectLater(
+        () => CdpProbe.run(
+          Uri.parse('https://rebind.example.test/'),
+          options: CdpProbeOptions(
+            chromeBinary: '/nonexistent/chrome/binary',
+            dnsLookup: (_) async => <InternetAddress>[
+              InternetAddress('10.20.30.40'),
+            ],
+          ),
+        ),
+        throwsA(isA<SsrfBlockedException>()),
+      );
+    });
+  });
+
+  group('RuntimeFingerprint parsing', () {
+    test('parses Skwasm dart2wasm runtime safely', () {
+      final fp = RuntimeFingerprint.fromRawMap(
+        const <Object?, Object?>{
+          'hasFlutterView': true,
+          'hasCanvas': true,
+          'hasFlutterGlobal': true,
+          'hasFlutterConfiguration': true,
+          'hasSkwasmInstance': true,
+          'hasCanvasKit': false,
+          'skwasmMultiThreaded': true,
+          'skwasmIsWimp': false,
+          'skwasmLinearHeapBytes': 16777216,
+          'crossOriginIsolated': true,
+          'engineRevision': 'abc1234',
+          'webglRenderer': 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device))',
+          'webglVendor': 'Google Inc. (Google)',
+        },
+        loadedUrls: const <String>[
+          'https://app.example/main.dart.wasm',
+          'https://app.example/canvaskit/skwasm.wasm',
+        ],
+      );
+
+      expect(fp.renderer, 'skwasm');
+      expect(fp.compileTarget, 'dart2wasm');
+      expect(fp.skwasmMultiThreaded, isTrue);
+      expect(fp.skwasmIsWimp, isFalse);
+      expect(fp.skwasmLinearHeapBytes, 16777216);
+      expect(fp.crossOriginIsolated, isTrue);
+      expect(fp.isSoftwareRenderer, isTrue);
+      expect(fp.engineRevision, 'abc1234');
+    });
+
+    test('parses CanvasKit dart2js and non-Flutter maps without null '
+        'or type errors', () {
+      final ck = RuntimeFingerprint.fromRawMap(
+        const <Object?, Object?>{
+          'hasFlutterView': true,
+          'hasCanvas': true,
+          'hasFlutterGlobal': true,
+          'hasCanvasKit': true,
+          'crossOriginIsolated': false,
+          'webglRenderer': 'ANGLE (Apple, Apple M4, OpenGL 4.1)',
+        },
+        loadedUrls: const <String>['https://app.example/main.dart.js'],
+      );
+      expect(ck.renderer, 'canvaskit');
+      expect(ck.compileTarget, 'dart2js');
+      expect(ck.skwasmMultiThreaded, isNull);
+      expect(ck.skwasmIsWimp, isNull);
+      expect(ck.isSoftwareRenderer, isFalse);
+
+      final nonFlutter = RuntimeFingerprint.fromRawMap(
+        const <Object?, Object?>{},
+      );
+      expect(nonFlutter.renderer, 'unknown');
+      expect(nonFlutter.compileTarget, 'unknown');
+      expect(nonFlutter.hasFlutterView, isFalse);
+      expect(nonFlutter.isSoftwareRenderer, isFalse);
+    });
+  });
+
+  group('Pure-Dart detectors (stutter, keyboard trap, duplicate URLs)', () {
+    test('detects stuttered duplicate labels without false positives', () {
+      expect(CdpProbe.isStutteredLabel('Bold (Ctrl+B) Bold (Ctrl+B)'), isTrue);
+      expect(CdpProbe.isStutteredLabel('Save\nSave'), isTrue);
+      expect(CdpProbe.isStutteredLabel('Zoom in, Zoom in'), isTrue);
+      expect(CdpProbe.isStutteredLabel('Bold (Ctrl+B)'), isFalse);
+      expect(CdpProbe.isStutteredLabel('100 100'), isFalse);
+      expect(CdpProbe.isStutteredLabel('OK'), isFalse);
+    });
+
+    test('detects WCAG 2.1.2 keyboard focus traps and ignores cycles', () {
+      const trappedSteps = <KeyboardStep>[
+        KeyboardStep(key: 'Tab', tag: 'button', id: 'a', isBody: false),
+        KeyboardStep(key: 'Tab', tag: 'textarea', id: 'ed', isBody: false),
+        KeyboardStep(key: 'Tab', tag: 'textarea', id: 'ed', isBody: false),
+        KeyboardStep(key: 'Tab', tag: 'textarea', id: 'ed', isBody: false),
+        KeyboardStep(
+          key: 'Shift+Tab',
+          tag: 'textarea',
+          id: 'ed',
+          isBody: false,
+        ),
+        KeyboardStep(key: 'Escape', tag: 'textarea', id: 'ed', isBody: false),
+      ];
+      final trap = CdpProbe.detectKeyboardTrap(trappedSteps, focusableCount: 4);
+      expect(trap.trapped, isTrue);
+      expect(trap.element, contains('textarea#ed'));
+
+      final singleControl = CdpProbe.detectKeyboardTrap(
+        trappedSteps,
+        focusableCount: 1,
+      );
+      expect(singleControl.trapped, isFalse);
+
+      const healthyCycle = <KeyboardStep>[
+        KeyboardStep(key: 'Tab', tag: 'button', id: 'a', isBody: false),
+        KeyboardStep(key: 'Tab', tag: 'button', id: 'b', isBody: false),
+        KeyboardStep(key: 'Tab', tag: 'button', id: 'a', isBody: false),
+        KeyboardStep(key: 'Tab', tag: 'button', id: 'b', isBody: false),
+        KeyboardStep(key: 'Shift+Tab', tag: 'button', id: 'a', isBody: false),
+      ];
+      expect(
+        CdpProbe.detectKeyboardTrap(healthyCycle, focusableCount: 2).trapped,
+        isFalse,
+      );
+    });
+
+    test('finds duplicate network asset URLs while ignoring memory cache', () {
+      final font1 = CdpNetworkRecord(
+        requestId: '1',
+        url: 'https://app.example/assets/fonts/Inter.ttf',
+        method: 'GET',
+      )..status = 200;
+      final font2 = CdpNetworkRecord(
+        requestId: '2',
+        url: 'https://app.example/assets/fonts/Inter.ttf#v1',
+        method: 'GET',
+      )..status = 200;
+      final cached1 = CdpNetworkRecord(
+        requestId: '3',
+        url: 'https://app.example/logo.png',
+        method: 'GET',
+      )..status = 200;
+      final cached2 =
+          CdpNetworkRecord(
+              requestId: '4',
+              url: 'https://app.example/logo.png',
+              method: 'GET',
+            )
+            ..status = 200
+            ..fromMemoryCache = true;
+
+      final dups = CdpProbe.findDuplicateAssetUrls(<CdpNetworkRecord>[
+        font1,
+        font2,
+        cached1,
+        cached2,
+      ]);
+      expect(dups, <String>['https://app.example/assets/fonts/Inter.ttf']);
+    });
+  });
+
+  group('Pure-Dart PNG focus contrast & WCAG 1.4.11 math', () {
+    test('measures M3 0.10-alpha overlay (~1.25:1) and high-contrast ring', () {
+      final whitePng = _buildSyntheticPng(
+        width: 12,
+        height: 12,
+        r: 255,
+        g: 255,
+        b: 255,
+      );
+      final m3OverlayPng = _buildSyntheticPng(
+        width: 12,
+        height: 12,
+        r: 230,
+        g: 230,
+        b: 230,
+        filterType: 1,
+      );
+      final m3Diff = CdpProbe.computePngFocusContrast(whitePng, m3OverlayPng);
+      expect(m3Diff, isNotNull);
+      expect(m3Diff!.changedPixels, 144);
+      expect(m3Diff.contrastRatio, inInclusiveRange(1.20, 1.30));
+
+      final blueRingPng = _buildSyntheticPng(
+        width: 12,
+        height: 12,
+        r: 26,
+        g: 115,
+        b: 232,
+        filterType: 4,
+      );
+      final ringDiff = CdpProbe.computePngFocusContrast(whitePng, blueRingPng);
+      expect(ringDiff, isNotNull);
+      expect(ringDiff!.contrastRatio, greaterThan(4.0));
+
+      final unchanged = CdpProbe.computePngFocusContrast(whitePng, whitePng);
+      expect(unchanged, isNotNull);
+      expect(unchanged!.changedPixels, 0);
+      expect(unchanged.contrastRatio, 1.0);
+    });
+
+    test('returns null cleanly on malformed PNG bytes', () {
+      final bad = Uint8List.fromList(<int>[1, 2, 3, 4]);
+      expect(CdpProbe.computePngFocusContrast(bad, bad), isNull);
+    });
+  });
+
+  group('Finding classification & attribution', () {
+    test('suppresses >50ms long tasks under SwiftShader and flags them on '
+        'hardware GPU', () {
+      const coldWithTasks = ColdBootMetrics(
+        wireBytes: 500000,
+        requestCount: 10,
+        longTaskCount: 4,
+        totalLongTaskMs: 680,
+        maxLongTaskMs: 260,
+      );
+      const swRuntime = RuntimeFingerprint(
+        hasFlutterView: true,
+        hasCanvas: true,
+        hasFlutterGlobal: true,
+        hasFlutterConfiguration: false,
+        renderer: 'skwasm',
+        compileTarget: 'dart2wasm',
+        hasCanvasKit: false,
+        crossOriginIsolated: true,
+        webglRenderer: 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader))',
+        isSoftwareRenderer: true,
+      );
+
+      final swFindings = CdpProbe.classifyFindings(
+        flutterReady: true,
+        detectedIframeUrl: null,
+        followedIframe: false,
+        runtime: swRuntime,
+        coldBoot: coldWithTasks,
+        a11y: const A11yProbeSummary(),
+      );
+      expect(swFindings.any((AuditFinding f) => f.id == 'PR-BOOT-02'), isFalse);
+      final swNote = swFindings.firstWhere(
+        (AuditFinding f) => f.id == 'PR-BOOT-03',
+      );
+      expect(swNote.owner, FindingOwner.platform);
+      expect(swNote.severity, FindingSeverity.info);
+      expect(swNote.detail, contains('Suppressed 4 long task(s)'));
+
+      const hwRuntime = RuntimeFingerprint(
+        hasFlutterView: true,
+        hasCanvas: true,
+        hasFlutterGlobal: true,
+        hasFlutterConfiguration: false,
+        renderer: 'skwasm',
+        compileTarget: 'dart2wasm',
+        hasCanvasKit: false,
+        crossOriginIsolated: true,
+        webglRenderer: 'ANGLE (Apple, Apple M4)',
+        isSoftwareRenderer: false,
+      );
+      final hwFindings = CdpProbe.classifyFindings(
+        flutterReady: true,
+        detectedIframeUrl: null,
+        followedIframe: false,
+        runtime: hwRuntime,
+        coldBoot: coldWithTasks,
+        a11y: const A11yProbeSummary(),
+      );
+      final longTask = hwFindings.firstWhere(
+        (AuditFinding f) => f.id == 'PR-BOOT-02',
+      );
+      expect(longTask.owner, FindingOwner.app);
+      expect(longTask.severity, FindingSeverity.warn);
+    });
+
+    test('classifies warm 304 revalidations, uncached reloads, duplicate '
+        'fonts, IME traps, keyboard traps, stuttered labels, silent blurs, '
+        'and M3 focus ceiling with correct owners', () {
+      const runtime = RuntimeFingerprint(
+        hasFlutterView: true,
+        hasCanvas: true,
+        hasFlutterGlobal: true,
+        hasFlutterConfiguration: false,
+        renderer: 'skwasm',
+        compileTarget: 'dart2wasm',
+        hasCanvasKit: false,
+        crossOriginIsolated: false,
+        isSoftwareRenderer: false,
+      );
+      const cold = ColdBootMetrics(
+        wireBytes: 2000000,
+        requestCount: 15,
+        duplicateAssetUrls: <String>[
+          'https://app.example/assets/fonts/Roboto.ttf',
+        ],
+      );
+      const warm = WarmReloadMetrics(
+        coldWireBytes: 2000000,
+        warmWireBytes: 1600000,
+        requestCount: 15,
+        fromDiskCacheCount: 1,
+        revalidated304Count: 9,
+        uncachedNetworkCount: 5,
+      );
+      const a11y = A11yProbeSummary(
+        domSemanticsNodeCount: 25,
+        axNonIgnoredNodeCount: 30,
+        stutteredLabels: <String>['Bold (Ctrl+B) Bold (Ctrl+B)'],
+        unlabeledInputCount: 1,
+        unlabeledInputs: <String>['input#search'],
+        hasRootWrappingMenubar: true,
+        offscreenImeInputs: <OffscreenImeInput>[
+          OffscreenImeInput(
+            tag: 'textarea',
+            x: -10000,
+            y: -10000,
+            width: 1,
+            height: 1,
+          ),
+        ],
+        focusableCount: 4,
+        keyboardTrapDetected: true,
+        keyboardTrapElement: 'textarea#editor',
+        silentReparentBlurCount: 2,
+        silentReparentBlurs: <String>['input#field (blur_detached_element)'],
+        focusContrastSamples: <FocusContrastSample>[
+          FocusContrastSample(
+            tag: 'flt-semantics',
+            role: 'button',
+            ariaLabel: 'Save',
+            contrastRatio: 1.25,
+            changedPixelCount: 120,
+          ),
+          FocusContrastSample(
+            tag: 'flt-semantics',
+            role: 'button',
+            ariaLabel: 'Ghost',
+            contrastRatio: 1.0,
+          ),
+        ],
+      );
+
+      final findings = CdpProbe.classifyFindings(
+        flutterReady: true,
+        detectedIframeUrl: null,
+        followedIframe: false,
+        runtime: runtime,
+        coldBoot: cold,
+        warmReload: warm,
+        a11y: a11y,
+        a11yFocusRequested: true,
+      );
+
+      final byId = <String, AuditFinding>{for (final f in findings) f.id: f};
+      expect(byId['PR-RT-01']?.owner, FindingOwner.app);
+      expect(byId['PR-NET-01']?.owner, FindingOwner.app);
+      expect(byId['PR-CH-01']?.owner, FindingOwner.app);
+      expect(byId['PR-CH-02']?.owner, FindingOwner.app);
+      expect(byId['PR-IME-01']?.owner, FindingOwner.app);
+      expect(byId['PR-A11Y-01']?.owner, FindingOwner.app);
+      expect(byId['PR-A11Y-01']?.severity, FindingSeverity.fail);
+      expect(byId['PR-A11Y-02']?.owner, FindingOwner.app);
+      expect(byId['PR-A11Y-03']?.owner, FindingOwner.app);
+      expect(byId['PR-A11Y-04']?.owner, FindingOwner.app);
+      expect(byId['PR-A11Y-05']?.owner, FindingOwner.app);
+
+      expect(byId['PR-A11Y-06']?.owner, FindingOwner.platform);
+      expect(
+        byId['PR-A11Y-06']?.upstreamIssue,
+        'https://github.com/flutter/flutter/pull/192963',
+      );
+      expect(byId['PR-A11Y-07']?.owner, FindingOwner.platform);
+      expect(
+        byId['PR-A11Y-07']?.upstreamIssue,
+        'https://github.com/flutter/flutter/issues/186044',
+      );
+      expect(byId['PR-A11Y-08']?.owner, FindingOwner.app);
+    });
+
+    test('serializes ProbeReport cleanly to JSON and remains OSS-clean', () {
+      const report = ProbeReport(
+        url: 'https://example.com/',
+        finalUrl: 'https://example.com/app/',
+        detectedIframeUrl: 'https://example.com/app/',
+        followedIframe: true,
+        flutterReady: true,
+        viewportWidth: 1440,
+        viewportHeight: 900,
+        runtime: RuntimeFingerprint(
+          hasFlutterView: true,
+          hasCanvas: true,
+          hasFlutterGlobal: true,
+          hasFlutterConfiguration: false,
+          renderer: 'skwasm',
+          compileTarget: 'dart2wasm',
+          hasCanvasKit: false,
+          crossOriginIsolated: true,
+          isSoftwareRenderer: true,
+          webglRenderer: 'SwiftShader',
+        ),
+        coldBoot: ColdBootMetrics(
+          wireBytes: 120000,
+          requestCount: 4,
+          flutterViewMountMs: 180,
+          canvasMountMs: 210,
+          firstPostBootRafMs: 240,
+          jsHeapUsedBytes: 4200000,
+        ),
+        warmReload: WarmReloadMetrics(
+          coldWireBytes: 120000,
+          warmWireBytes: 1200,
+          requestCount: 4,
+          fromDiskCacheCount: 3,
+          revalidated304Count: 1,
+          uncachedNetworkCount: 0,
+          flutterViewMountMs: 90,
+        ),
+        a11y: A11yProbeSummary(
+          semanticsPlaceholderFound: true,
+          semanticsActivated: true,
+          semanticsHostFound: true,
+          domSemanticsNodeCount: 12,
+          axTreeNodeCount: 20,
+          axNonIgnoredNodeCount: 18,
+          presentStructuralRoles: <String>['heading'],
+          missingStructuralRoles: <String>['list', 'table'],
+        ),
+        findings: <AuditFinding>[],
+      );
+
+      final encoded = jsonEncode(report.toJson());
+      final decoded = jsonDecode(encoded) as Map<String, Object?>;
+      expect(decoded['url'], 'https://example.com/');
+      expect(decoded['final_url'], 'https://example.com/app/');
+      expect(decoded['detected_iframe_url'], 'https://example.com/app/');
+      expect(decoded['followed_iframe'], isTrue);
+      expect(decoded['flutter_ready'], isTrue);
+      expect(
+        (decoded['warm_reload']! as Map<String, Object?>)['wire_bytes_saved'],
+        118800,
+      );
+      expect((decoded['summary']! as Map<String, Object?>)['fail'], 0);
+
+      final allScripts = <String>[
+        coldBootMonitorScript,
+        readinessCheckScript,
+        runtimeFingerprintScript,
+        focusReparentTracerScript,
+        activateSemanticsScript,
+        inspectDomA11yScript,
+        readSilentReparentBlursScript,
+      ].join('\n').toLowerCase();
+      expect(allScripts, isNot(contains('corp.')));
+      expect(allScripts, isNot(contains('http://')));
+      expect(allScripts, isNot(contains('https://')));
+    });
+  });
+
+  group('CdpProbe live Chrome mock-HTML integration', () {
+    late HttpServer server;
+
+    setUp(() async {
+      server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0)
+        ..listen(_handleMockRequest);
+    });
+
+    tearDown(() async {
+      await server.close(force: true);
+    });
+
+    test('probes mock Flutter app with cold+warm disk cache, strict img-src '
+        'CSP focus contrast, scroll-shift guard, semantics activation, '
+        'stuttered label, unlabeled input, and off-screen IME trap', () async {
+      final url = Uri.parse('http://127.0.0.1:${server.port}/flutter-app');
+      final report = await CdpProbe.run(
+        url,
+        options: const CdpProbeOptions(
+          allowPrivateIps: true,
+          warm: true,
+          a11yFocus: true,
+          timeout: Duration(seconds: 20),
+        ),
+      );
+
+      expect(report.flutterReady, isTrue);
+      expect(report.runtime.hasFlutterView, isTrue);
+      expect(report.runtime.hasCanvas, isTrue);
+      expect(report.runtime.renderer, 'skwasm');
+      expect(report.runtime.skwasmMultiThreaded, isTrue);
+      expect(report.runtime.skwasmIsWimp, isFalse);
+      expect(report.coldBoot.wireBytes, greaterThan(0));
+      expect(report.coldBoot.flutterViewMountMs, isNotNull);
+      expect(report.coldBoot.jsHeapUsedBytes, greaterThan(0));
+      expect(
+        report.coldBoot.duplicateAssetUrls,
+        contains('http://127.0.0.1:${server.port}/assets/fonts/Demo.ttf'),
+      );
+      expect(
+        report.findings.any(
+          (AuditFinding f) =>
+              f.id == 'PR-NET-01' && f.owner == FindingOwner.app,
+        ),
+        isTrue,
+      );
+
+      expect(report.warmReload, isNotNull);
+      expect(report.warmReload!.fromDiskCacheCount, greaterThanOrEqualTo(1));
+      expect(
+        report.warmReload!.warmWireBytes,
+        lessThan(report.coldBoot.wireBytes),
+      );
+
+      expect(report.a11y.semanticsPlaceholderFound, isTrue);
+      expect(report.a11y.semanticsActivated, isTrue);
+      expect(report.a11y.domSemanticsNodeCount, greaterThanOrEqualTo(3));
+      expect(
+        report.a11y.stutteredLabels,
+        contains('Bold (Ctrl+B) Bold (Ctrl+B)'),
+      );
+      expect(report.a11y.unlabeledInputCount, greaterThanOrEqualTo(1));
+      expect(report.a11y.hasOffscreenImeTrap, isTrue);
+      expect(report.a11y.hasRootWrappingMenubar, isTrue);
+
+      final samples = report.a11y.focusContrastSamples;
+      expect(samples, isNotEmpty);
+      final highContrast = samples.firstWhere(
+        (FocusContrastSample s) => s.id == 'btn-high',
+      );
+      expect(highContrast.skipped, isFalse);
+      expect(highContrast.passesWcag1411, isTrue);
+
+      final m3Low = samples.firstWhere(
+        (FocusContrastSample s) => s.id == 'btn-m3',
+      );
+      expect(m3Low.skipped, isFalse);
+      expect(m3Low.isM3TenPercentCeiling, isTrue);
+
+      final shifted = samples.firstWhere(
+        (FocusContrastSample s) => s.id == 'btn-shift',
+      );
+      expect(shifted.skipped, isTrue);
+      expect(shifted.skipReason, 'element_shifted_on_focus');
+    });
+
+    test('resolves JS-hydrated wrapper iframe and probes embedded Flutter '
+        'URL', () async {
+      final url = Uri.parse('http://127.0.0.1:${server.port}/wrapper');
+      final report = await CdpProbe.run(
+        url,
+        options: const CdpProbeOptions(
+          allowPrivateIps: true,
+          timeout: Duration(seconds: 20),
+        ),
+      );
+
+      expect(
+        report.detectedIframeUrl,
+        'http://127.0.0.1:${server.port}/flutter-app',
+      );
+      expect(report.followedIframe, isTrue);
+      expect(report.finalUrl, 'http://127.0.0.1:${server.port}/flutter-app');
+      expect(report.flutterReady, isTrue);
+    });
+
+    test('detects WCAG 2.1.2 keyboard focus trap and silentReparentBlur in '
+        'real Chrome', () async {
+      final trapUrl = Uri.parse('http://127.0.0.1:${server.port}/trap');
+      final trapReport = await CdpProbe.run(
+        trapUrl,
+        options: const CdpProbeOptions(
+          allowPrivateIps: true,
+          timeout: Duration(seconds: 15),
+        ),
+      );
+      expect(trapReport.a11y.keyboardTrapDetected, isTrue);
+      expect(
+        trapReport.findings.any((AuditFinding f) => f.id == 'PR-A11Y-01'),
+        isTrue,
+      );
+
+      final blurUrl = Uri.parse('http://127.0.0.1:${server.port}/reparent');
+      final blurReport = await CdpProbe.run(
+        blurUrl,
+        options: const CdpProbeOptions(
+          allowPrivateIps: true,
+          timeout: Duration(seconds: 15),
+        ),
+      );
+      expect(blurReport.a11y.silentReparentBlurCount, greaterThanOrEqualTo(1));
+      expect(
+        blurReport.findings.any(
+          (AuditFinding f) =>
+              f.id == 'PR-A11Y-06' && f.owner == FindingOwner.platform,
+        ),
+        isTrue,
+      );
+    });
+  }, skip: _hasLocalChrome() ? false : 'No local Chrome binary installed');
+}
+
+void _handleMockRequest(HttpRequest request) {
+  final path = request.uri.path;
+  if (path == '/assets/fonts/Demo.ttf') {
+    request.response
+      ..headers.contentType = ContentType('font', 'ttf')
+      ..headers.set('cache-control', 'no-store')
+      ..add(List<int>.filled(512, 0x41))
+      ..close();
+    return;
+  }
+  if (path == '/cached-bundle.js') {
+    final padding = '// ${'x' * 16384}\n';
+    request.response
+      ..headers.contentType = ContentType('text', 'javascript')
+      ..headers.set('cache-control', 'public, max-age=31536000, immutable')
+      ..write('${padding}window.__cachedBundleLoaded = true;')
+      ..close();
+    return;
+  }
+  if (path == '/wrapper') {
+    request.response
+      ..headers.contentType = ContentType.html
+      ..write(_mockWrapperHtml)
+      ..close();
+    return;
+  }
+  if (path == '/trap') {
+    request.response
+      ..headers.contentType = ContentType.html
+      ..write(_mockKeyboardTrapHtml)
+      ..close();
+    return;
+  }
+  if (path == '/reparent') {
+    request.response
+      ..headers.contentType = ContentType.html
+      ..write(_mockReparentBlurHtml)
+      ..close();
+    return;
+  }
+  request.response
+    ..headers.contentType = ContentType.html
+    ..headers.set(
+      'content-security-policy',
+      "default-src 'self' 'unsafe-inline'; img-src 'none'",
+    )
+    ..headers.set('cache-control', 'no-cache')
+    ..write(_mockFlutterAppHtml)
+    ..close();
+}
+
+const String _mockWrapperHtml = '''
+<!doctype html>
+<html>
+  <head><title>Wrapper SPA</title></head>
+  <body>
+    <div id="root"></div>
+    <script>
+      setTimeout(() => {
+        const iframe = document.createElement('iframe');
+        iframe.src = '/flutter-app';
+        iframe.style.width = '1000px';
+        iframe.style.height = '700px';
+        document.getElementById('root').appendChild(iframe);
+      }, 40);
+    </script>
+  </body>
+</html>
+''';
+
+const String _mockFlutterAppHtml = '''
+<!doctype html>
+<html>
+  <head>
+    <title>Mock Flutter App</title>
+    <style>
+      body { margin: 20px; background: #ffffff; }
+      .btn {
+        display: inline-block;
+        width: 120px;
+        height: 40px;
+        margin: 12px;
+        background: #ffffff;
+        border: 1px solid #cccccc;
+        outline: none;
+      }
+      #btn-high:focus {
+        outline: 4px solid #000000;
+        background: #1a73e8;
+      }
+      #btn-m3:focus {
+        background: #e6e6e6;
+      }
+    </style>
+  </head>
+  <body>
+    <script src="/cached-bundle.js"></script>
+    <flutter-view>
+      <canvas width="400" height="200"></canvas>
+      <flt-semantics-placeholder
+        id="sem-trigger"
+        role="button"
+        aria-label="Enable accessibility"
+      ></flt-semantics-placeholder>
+      <flt-semantics-host id="sem-host"></flt-semantics-host>
+      <flt-text-editing-host>
+        <textarea
+          style="position:fixed;left:-10000px;top:-10000px;width:1px;height:1px;"
+        ></textarea>
+      </flt-text-editing-host>
+    </flutter-view>
+    <script>
+      window._flutter = { buildConfig: { engineRevision: 'testrev1' } };
+      window._flutter_skwasmInstance = {
+        skwasm_isMultiThreaded: () => true,
+        skwasm_isWimp: () => false,
+        HEAPU8: { byteLength: 4194304 },
+      };
+      fetch('/assets/fonts/Demo.ttf', { cache: 'no-store' });
+      fetch('/assets/fonts/Demo.ttf', { cache: 'no-store' });
+      document.getElementById('sem-trigger').addEventListener('click', () => {
+        const host = document.getElementById('sem-host');
+        if (host.children.length > 0) return;
+        host.innerHTML =
+          '<flt-semantics role="menubar" style="display:block;width:1200px;height:700px">' +
+          '  <flt-semantics role="main">' +
+          '    <flt-semantics id="btn-high" class="btn" role="button" ' +
+          '      tabindex="0" aria-label="Save Document">Save</flt-semantics>' +
+          '    <flt-semantics id="btn-m3" class="btn" role="button" ' +
+          '      tabindex="0" aria-label="Bold (Ctrl+B) Bold (Ctrl+B)">Bold</flt-semantics>' +
+          '    <flt-semantics id="btn-shift" class="btn" role="button" ' +
+          '      tabindex="0" aria-label="Shift Button">Shift</flt-semantics>' +
+          '    <input id="unlabeled-input" type="text">' +
+          '  </flt-semantics>' +
+          '</flt-semantics>';
+        const shiftBtn = document.getElementById('btn-shift');
+        let shiftCount = 0;
+        shiftBtn.addEventListener('focus', () => {
+          shiftCount += 1;
+          shiftBtn.style.transform = 'translateY(' + (shiftCount * 40) + 'px)';
+        });
+      });
+    </script>
+  </body>
+</html>
+''';
+
+const String _mockKeyboardTrapHtml = '''
+<!doctype html>
+<html>
+  <body>
+    <flutter-view><canvas width="200" height="100"></canvas></flutter-view>
+    <button id="first">First</button>
+    <textarea id="trapped-editor" aria-label="Editor"></textarea>
+    <button id="last">Last</button>
+    <script>
+      const ed = document.getElementById('trapped-editor');
+      ed.addEventListener('keydown', (e) => {
+        if (e.key === 'Tab' || e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      });
+    </script>
+  </body>
+</html>
+''';
+
+const String _mockReparentBlurHtml = '''
+<!doctype html>
+<html>
+  <body>
+    <flutter-view><canvas width="200" height="100"></canvas></flutter-view>
+    <div id="holder">
+      <button id="reparent-me" aria-label="Reparent Me">Go</button>
+    </div>
+    <button id="next-btn" aria-label="Next">Next</button>
+    <script>
+      const btn = document.getElementById('reparent-me');
+      btn.addEventListener('focus', () => {
+        setTimeout(() => {
+          const holder = document.getElementById('holder');
+          if (btn.isConnected && holder) {
+            holder.removeChild(btn);
+            const replacement = document.createElement('button');
+            replacement.id = 'replaced';
+            replacement.textContent = 'Replaced';
+            holder.appendChild(replacement);
+          }
+        }, 10);
+      }, { once: true });
+    </script>
+  </body>
+</html>
+''';
+
+/// Builds a minimal valid 8-bit RGB PNG with a solid color and configurable
+/// PNG scanline filter type (0..4) for pure-Dart decoder unit tests.
+Uint8List _buildSyntheticPng({
+  required int width,
+  required int height,
+  required int r,
+  required int g,
+  required int b,
+  int filterType = 0,
+}) {
+  final stride = width * 3;
+  final raw = BytesBuilder(copy: false);
+  for (var y = 0; y < height; y++) {
+    raw.addByte(filterType);
+    for (var x = 0; x < width; x++) {
+      final prevLeft = x > 0;
+      final prevUp = y > 0;
+      raw
+        ..addByte(_encodeFilterByte(filterType, r, prevLeft, prevUp))
+        ..addByte(_encodeFilterByte(filterType, g, prevLeft, prevUp))
+        ..addByte(_encodeFilterByte(filterType, b, prevLeft, prevUp));
+    }
+  }
+  final idatData = Uint8List.fromList(zlib.encode(raw.takeBytes()));
+  final ihdr = ByteData(13)
+    ..setUint32(0, width)
+    ..setUint32(4, height)
+    ..setUint8(8, 8) // bit depth
+    ..setUint8(9, 2) // RGB
+    ..setUint8(10, 0)
+    ..setUint8(11, 0)
+    ..setUint8(12, 0);
+
+  final out = BytesBuilder(copy: false)
+    ..add(const <int>[137, 80, 78, 71, 13, 10, 26, 10])
+    ..add(_pngChunk('IHDR', ihdr.buffer.asUint8List()))
+    ..add(_pngChunk('IDAT', idatData))
+    ..add(_pngChunk('IEND', Uint8List(0)));
+  // Keep stride used cleanly for readability.
+  assert(stride == width * 3);
+  return out.takeBytes();
+}
+
+int _encodeFilterByte(int filter, int value, bool hasLeft, bool hasUp) {
+  final left = hasLeft ? value : 0;
+  final up = hasUp ? value : 0;
+  final upLeft = (hasLeft && hasUp) ? value : 0;
+  final predicted = switch (filter) {
+    1 => left,
+    2 => up,
+    3 => (left + up) >> 1,
+    4 => _testPaeth(left, up, upLeft),
+    _ => 0,
+  };
+  return (value - predicted) & 0xFF;
+}
+
+int _testPaeth(int a, int b, int c) {
+  final p = a + b - c;
+  final pa = (p - a).abs();
+  final pb = (p - b).abs();
+  final pc = (p - c).abs();
+  if (pa <= pb && pa <= pc) return a;
+  return pb <= pc ? b : c;
+}
+
+Uint8List _pngChunk(String type, Uint8List payload) {
+  final lenBytes = ByteData(4)..setUint32(0, payload.length);
+  final out = BytesBuilder(copy: false)
+    ..add(lenBytes.buffer.asUint8List())
+    ..add(ascii.encode(type))
+    ..add(payload)
+    ..add(const <int>[0, 0, 0, 0]); // CRC ignored by minimal decoder
+  return out.takeBytes();
+}
