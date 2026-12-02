@@ -35,7 +35,10 @@ class BuildConfigParser {
     r'forceSingleThreadedSkwasm\s*:\s*true',
   );
   static final RegExp _localCanvasKitPattern = RegExp(
-    r'useLocalCanvasKit\s*:\s*(true|false)',
+    r'''["']?useLocalCanvasKit["']?\s*:\s*(true|false)''',
+  );
+  static final RegExp _canvasKitBaseUrlPattern = RegExp(
+    r'''["']?canvasKitBaseUrl["']?\s*:\s*["']([^"']+)["']''',
   );
 
   /// Parses [bootstrapBody] and optional [indexHtml] / [mjsBody] hints.
@@ -67,6 +70,11 @@ class BuildConfigParser {
       bootstrapBody,
       indexHtml,
     );
+    final canvasKitBaseUrl = _extractCanvasKitBaseUrl(
+      jsonMap,
+      bootstrapBody,
+      indexHtml,
+    );
     final forceSingleThreaded =
         _forceSingleThreadedPattern.hasMatch(bootstrapBody) ||
         _forceSingleThreadedPattern.hasMatch(indexHtml);
@@ -78,6 +86,7 @@ class BuildConfigParser {
       hasDart2Wasm: hasDart2Wasm,
       hasDart2Js: hasDart2Js,
       useLocalCanvasKit: useLocalCanvasKit,
+      canvasKitBaseUrl: canvasKitBaseUrl,
       wasmHashesCount: wasmHashes.length,
       deferredWasmSplitDetected: deferredHints.isNotEmpty,
       deferredWasmHints: deferredHints,
@@ -221,6 +230,19 @@ class BuildConfigParser {
         _localCanvasKitPattern.firstMatch(indexHtml);
     if (match == null) return null;
     return match.group(1) == 'true';
+  }
+
+  static String? _extractCanvasKitBaseUrl(
+    Map<String, Object?>? jsonMap,
+    String bootstrapBody,
+    String indexHtml,
+  ) {
+    final fromConfig = _nonEmptyString(jsonMap?['canvasKitBaseUrl']);
+    if (fromConfig != null) return fromConfig;
+    final match =
+        _canvasKitBaseUrlPattern.firstMatch(indexHtml) ??
+        _canvasKitBaseUrlPattern.firstMatch(bootstrapBody);
+    return _nonEmptyString(match?.group(1));
   }
 
   static List<String> _findDeferredWasmHints({

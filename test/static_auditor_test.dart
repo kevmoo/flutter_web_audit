@@ -295,9 +295,256 @@ _flutter.loader.load({config: {forceSingleThreadedSkwasm: true}});
       expect(canvaskitEntry.decodedBytes, 8192);
       expect(canvaskitEntry.brotliWireBytes, isNull);
       expect(report.fontAudit?.probedFontCount, 0);
+      expect(report.fontAudit?.totalWireBytes, 0);
       expect(report.fontAudit?.totalBrotliBytes, 0);
     });
+
+    test('handles gzip-only GitHub Pages host cleanly without SZ-02 or WI-08 '
+        'false positives', () async {
+      final base36Table = List<String>.generate(
+        5000,
+        (int i) => '${i.toRadixString(36)},',
+      ).join();
+      final rleTable = '1eA63W95E95G92R95F95O95Rb25C63H95Tc' * 600;
+      final wasmBytes = _buildSyntheticWasm(
+        includeJsStringImport: true,
+        includeJsTagImport: true,
+        sourceMappingUrl: 'main.dart.wasm.map',
+        importedStrings: <String>[base36Table, rleTable],
+      );
+      const bootstrap = '''
+//# sourceMappingURL=flutter.js.map
+_flutter.buildConfig = {
+  "engineRevision": "rev123",
+  "builds": [
+    {
+      "compileTarget": "dart2wasm",
+      "renderer": "skwasm",
+      "mainWasmPath": "main.dart.wasm",
+      "jsSupportRuntimePath": "main.dart.mjs"
+    }
+  ]
+};
+''';
+
+      server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final fontRaw = List<int>.filled(8192, 0x46);
+      final fontGzip = gzip.encode(fontRaw);
+      final skwasmRaw = List<int>.filled(4096, 0x57);
+      final skwasmGzip = gzip.encode(skwasmRaw);
+
+      server.listen((HttpRequest req) async {
+        final path = req.uri.path;
+        final accept = (req.headers.value('accept-encoding') ?? '')
+            .toLowerCase();
+        req.response.headers
+          ..set('server', 'GitHub.com')
+          ..set('cache-control', 'max-age=600');
+        if (path == '/' || path == '/index.html') {
+          req.response.headers.set('content-type', 'text/html; charset=utf-8');
+          req.response.write(
+            '<!DOCTYPE html><html><head> '
+            '<meta name="description" content="A new Flutter project."> '
+            '</head><body> '
+            '<script src="flutter_bootstrap.js" async></script></body></html>',
+          );
+        } else if (path == '/flutter_bootstrap.js') {
+          req.response.headers.set('content-type', 'text/javascript');
+          req.response.write(bootstrap);
+        } else if (path == '/main.dart.wasm') {
+          _writeGzipOnly(req, wasmBytes, 'application/wasm', accept);
+        } else if (path == '/main.dart.mjs') {
+          _writeGzipOnly(
+            req,
+            utf8.encode('export const ok = 1; // ${'x' * 2048}'),
+            'text/javascript',
+            accept,
+          );
+        } else if (path == '/canvaskit/skwasm.wasm') {
+          req.response.headers.set('content-type', 'application/wasm');
+          if (req.method == 'HEAD') {
+            req.response.headers.contentLength = skwasmRaw.length;
+          } else if (accept.contains('gzip')) {
+            req.response.headers.set('content-encoding', 'gzip');
+            req.response.add(skwasmGzip);
+          } else {
+            req.response.add(skwasmRaw);
+          }
+        } else if (path == '/assets/FontManifest.json') {
+          req.response.headers.set('content-type', 'application/json');
+          req.response.write(
+            jsonEncode(<Map<String, Object>>[
+              <String, Object>{
+                'family': 'Demo',
+                'fonts': <Map<String, String>>[
+                  <String, String>{'asset': 'fonts/demo.ttf'},
+                ],
+              },
+            ]),
+          );
+        } else if (path == '/assets/fonts/demo.ttf') {
+          _writeGzipOnly(req, fontRaw, 'font/ttf', accept);
+        } else if (path == '/main.dart.wasm.map' || path == '/flutter.js.map') {
+          final body = utf8.encode(
+            path == '/main.dart.wasm.map'
+                ? '{"version":3,"sources":["file:///Users/dev/app.dart"]}'
+                : '{"version":3,"sources":["flutter.js"]}',
+          );
+          req.response.headers.set('content-type', 'application/json');
+          if (req.method == 'HEAD') {
+            req.response.headers.contentLength = body.length;
+          } else {
+            req.response.add(body);
+          }
+        } else {
+          req.response.statusCode = 404;
+        }
+        await req.response.close();
+      });
+
+      final auditor = StaticAuditor(allowPrivateIps: true);
+      addTearDown(auditor.close);
+
+      final report = await auditor.audit('http://127.0.0.1:${server.port}/');
+      expect(report.headers.detectedPlatform, HostPlatform.githubPages.name);
+      expect(report.hasFailures, isFalse);
+
+      final byId = <String, List<AuditFinding>>{};
+      for (final f in report.findings) {
+        byId.putIfAbsent(f.id, () => <AuditFinding>[]).add(f);
+      }
+      expect(byId['SZ-02'], isNull);
+      expect(byId['SZ-03']?.single.owner, FindingOwner.app);
+      expect(byId['WI-08'], isNull);
+      expect(byId['WI-09']?.single.owner, FindingOwner.platform);
+      expect(byId['F-01']?.single.owner, FindingOwner.platform);
+      expect(byId['F-01']?.single.severity, FindingSeverity.warn);
+      expect(byId['HD-01']?.single.owner, FindingOwner.platform);
+      expect(byId['A11Y-HTML-01']?.single.owner, FindingOwner.app);
+      expect(byId['A11Y-HTML-02']?.single.owner, FindingOwner.app);
+      expect(byId['NET-01']?.single.owner, FindingOwner.app);
+      expect(byId['META-01']?.single.owner, FindingOwner.app);
+      expect(byId['SM-01']?.length, 2);
+      expect(
+        report.sourceMaps.any(
+          (SourceMapProbe s) =>
+              s.artifactPath == 'main.dart.wasm' && s.leaksLocalPaths,
+        ),
+        isTrue,
+      );
+      expect(report.fontAudit?.wireEncoding, 'gzip');
+      expect(report.fontAudit?.totalWireBytes, fontGzip.length);
+
+      final skwasm = report.payloadSizes.firstWhere(
+        (PayloadSizeEntry e) => e.path == 'canvaskit/skwasm.wasm',
+      );
+      expect(skwasm.gzipWireBytes, skwasmGzip.length);
+      expect(skwasm.brotliWireBytes, isNull);
+
+      final jsonSummary = report.toJson()['summary']! as Map<String, Object?>;
+      expect(jsonSummary['total_findings'], report.findings.length);
+    });
+
+    test('keeps GitHub Pages HTTP 404 failures as app fails and handles HTML '
+        'comments, data-lang, and unquoted rel', () async {
+      server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0)
+        ..listen((HttpRequest req) async {
+          req.response.headers
+            ..set('server', 'GitHub.com')
+            ..set('cache-control', 'max-age=600');
+          if (req.uri.path == '/' || req.uri.path == '/index.html') {
+            req.response.headers.set(
+              'content-type',
+              'text/html; charset=utf-8',
+            );
+            req.response.write(
+              '<!DOCTYPE html><html data-lang="en"><head> '
+              '<!-- <meta name="description" '
+              'content="A new Flutter project."> --> '
+              '<meta name="viewport" content="width=device-width"> '
+              '<link rel=preconnect href=https://www.gstatic.com> '
+              '</head><body> '
+              '<script src="flutter_bootstrap.js" async></script> '
+              '</body></html>',
+            );
+          } else {
+            req.response.statusCode = 404;
+          }
+          await req.response.close();
+        });
+
+      final auditor = StaticAuditor(allowPrivateIps: true);
+      addTearDown(auditor.close);
+
+      final report = await auditor.audit('http://127.0.0.1:${server.port}/');
+      final byId = <String, AuditFinding>{
+        for (final f in report.findings) f.id: f,
+      };
+      expect(report.hasFailures, isTrue);
+      expect(byId['F-02']?.severity, FindingSeverity.fail);
+      expect(byId['F-02']?.owner, FindingOwner.app);
+      expect(byId['A11Y-HTML-01']?.owner, FindingOwner.app);
+      expect(byId['A11Y-HTML-02'], isNull);
+      expect(byId['META-01'], isNull);
+    });
+
+    test(
+      'ignores malformed sourceMappingURL and respects quoted canvasKitBaseUrl',
+      () async {
+        final wasmBytes = _buildSyntheticWasm(includeJsStringImport: true);
+        const bootstrap = '''
+//# sourceMappingURL=http://[::1
+_flutter.buildConfig = {
+  "engineRevision": "rev123",
+  "canvasKitBaseUrl": "/canvaskit/",
+  "builds": [
+    {
+      "compileTarget": "dart2wasm",
+      "renderer": "skwasm",
+      "mainWasmPath": "main.dart.wasm",
+      "jsSupportRuntimePath": "main.dart.mjs"
+    }
+  ]
+};
+''';
+        server = await _startFixtureServer(
+          wasmBytes: wasmBytes,
+          bootstrapJs: bootstrap,
+          hashed: false,
+          coopCoep: true,
+          exposeSourceMap: false,
+          serveEngineRuntimes: true,
+        );
+
+        final auditor = StaticAuditor(allowPrivateIps: true);
+        addTearDown(auditor.close);
+
+        final report = await auditor.audit('http://127.0.0.1:${server.port}/');
+        expect(report.buildConfig?.usesGstaticCanvasKitCdn, isFalse);
+        expect(
+          report.findings.where(
+            (AuditFinding f) => f.id == 'SZ-03' || f.id == 'NET-01',
+          ),
+          isEmpty,
+        );
+      },
+    );
   });
+}
+
+void _writeGzipOnly(
+  HttpRequest req,
+  List<int> rawBytes,
+  String contentType,
+  String accept,
+) {
+  req.response.headers.set('content-type', contentType);
+  if (accept.contains('gzip')) {
+    req.response.headers.set('content-encoding', 'gzip');
+    req.response.add(gzip.encode(rawBytes));
+  } else {
+    req.response.add(rawBytes);
+  }
 }
 
 Future<HttpServer> _startFixtureServer({
@@ -419,9 +666,15 @@ Future<HttpServer> _startFixtureServer({
         req.response.add(Uint8List(2048));
       }
     } else if (exposeSourceMap && path.endsWith('.wasm.map')) {
-      req.response.headers
-        ..set('content-type', 'application/json')
-        ..contentLength = 8192;
+      final mapBody = utf8.encode(
+        '{"version":3,"sources":["file:///Users/dev/app/lib/main.dart"]}',
+      );
+      req.response.headers.set('content-type', 'application/json');
+      if (req.method == 'HEAD') {
+        req.response.headers.contentLength = 8192;
+      } else {
+        req.response.add(mapBody);
+      }
     } else {
       req.response
         ..statusCode = 404

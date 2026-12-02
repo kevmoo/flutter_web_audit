@@ -38,6 +38,34 @@ class StaticAuditor {
   static final RegExp _jsSourceMapComment = RegExp(
     r'//[ \t]*[#@][ \t]*sourceMappingURL=([^\s*]+)',
   );
+  static final RegExp _htmlCommentPattern = RegExp(r'<!--[\s\S]*?-->');
+  static final RegExp _htmlOpenTag = RegExp(
+    r'<html\b[^>]*>',
+    caseSensitive: false,
+  );
+  static final RegExp _htmlLangAttr = RegExp(
+    r'''(?:^|\s)lang\s*=\s*(?:["'][A-Za-z]{2,}[^"']*["']|[A-Za-z]{2,}(?=[\s/>]))''',
+    caseSensitive: false,
+  );
+  static final RegExp _viewportMetaTag = RegExp(
+    r'''<meta\b[^>]*\bname\s*=\s*["']?viewport["']?[^>]*>''',
+    caseSensitive: false,
+  );
+  static final RegExp _viewportZoomBlocked = RegExp(
+    r'user-scalable\s*=\s*(?:no|0)\b|maximum-scale\s*=\s*1(?:\.0+)?\b',
+    caseSensitive: false,
+  );
+  static final RegExp _gstaticPreconnect = RegExp(
+    r'''<link\b[^>]*\brel\s*=\s*(?:["'][^"']*(?:preconnect|dns-prefetch)[^"']*["']|(?:preconnect|dns-prefetch)\b)[^>]*gstatic\.com|<link\b[^>]*gstatic\.com[^>]*\brel\s*=\s*(?:["'][^"']*(?:preconnect|dns-prefetch)|(?:preconnect|dns-prefetch)\b)''',
+    caseSensitive: false,
+  );
+  static final RegExp _defaultFlutterDescription = RegExp(
+    r'''content\s*=\s*["']A new Flutter project\.["']''',
+    caseSensitive: false,
+  );
+  static final RegExp _localPathLeakPattern = RegExp(
+    r'(?:file://)?(?:/Users/|/home/|[A-Za-z]:[/\\]{1,2}Users[/\\]{1,2})',
+  );
 
   void close() {
     if (_ownsFetcher) {
@@ -63,7 +91,7 @@ class StaticAuditor {
     if (wrapper.needsTier1WrapperResolution) {
       final headers = _buildSecurityHeaders(
         landingResp.headers,
-        _detectPlatformFromHeaders(landingResp.headers),
+        detectHostPlatform(landingResp.headers, uri: landingResp.finalUri),
       );
       return StaticAuditReport(
         url: rawUrl,
@@ -141,6 +169,7 @@ class StaticAuditor {
       findings: findings,
     );
     _recordBuildAndHeaderFindings(parsed.summary, headers, findings);
+    _recordHtmlMetadataFindings(landingResp.body, parsed.summary, findings);
 
     final wasmInspection = _inspectWasm(wasmResp?.bodyBytes, findings);
     final fontAudit = await _auditFonts(
@@ -154,6 +183,7 @@ class StaticAuditor {
       baseUri: baseUri,
       parsed: parsed,
       wasmInspection: wasmInspection,
+      bootstrapBody: bootstrapBody,
       mjsResp: mjsResp,
       jsResp: jsResp,
       findings: findings,
@@ -184,7 +214,7 @@ class StaticAuditor {
   ) {
     final headers = _buildSecurityHeaders(
       landingResp.headers,
-      _detectPlatformFromHeaders(landingResp.headers),
+      detectHostPlatform(landingResp.headers, uri: landingResp.finalUri),
     );
     findings.add(
       AuditFinding(
@@ -231,13 +261,6 @@ class StaticAuditor {
 
   static bool _shouldIncludeWrapperDetails(WrapperDetectionResult wrapper) =>
       wrapper.hasRocketLoader || wrapper.iframes.isNotEmpty;
-
-  static HostPlatform _detectPlatformFromHeaders(Map<String, String> headers) {
-    final vary = (headers['vary'] ?? '').toLowerCase();
-    return vary.contains('x-fh-requested-host')
-        ? HostPlatform.firebase
-        : HostPlatform.generic;
-  }
 
   static SecurityHeadersSummary _buildSecurityHeaders(
     Map<String, String> headers,
@@ -353,11 +376,16 @@ class StaticAuditor {
     final compressedPaths = _compressedArtifactPaths(payloadSizes);
     final collected = _collectCacheFindings(
       checkFindings: checkReport.findings,
+      detectedPlatform: checkReport.detectedPlatform,
       usesContentHash: usesContentHash,
       compressedPaths: compressedPaths,
       findings: findings,
     );
-    _appendGroupedCacheFindings(collected.grouped, findings);
+    _appendGroupedCacheFindings(
+      collected.grouped,
+      detectedPlatform: checkReport.detectedPlatform,
+      findings: findings,
+    );
     if (collected.okCount > 0 && !checkReport.hasFailures) {
       findings.add(
         AuditFinding(
@@ -390,12 +418,15 @@ class StaticAuditor {
     List<PayloadSizeEntry> payloadSizes,
   ) => <String>{
     for (final entry in payloadSizes)
-      if (_hasCompressedEncoding(entry.brotliEncoding)) entry.path,
+      if (_hasCompressedEncoding(entry.brotliEncoding) ||
+          entry.gzipWireBytes != null)
+        entry.path,
   };
 
   ({Map<(String, FindingSeverity), List<CheckFinding>> grouped, int okCount})
   _collectCacheFindings({
     required List<CheckFinding> checkFindings,
+    required HostPlatform detectedPlatform,
     required bool usesContentHash,
     required Set<String> compressedPaths,
     required List<AuditFinding> findings,
@@ -413,6 +444,7 @@ class StaticAuditor {
       if (f.ruleId == 'C-01' && compressedPaths.contains(f.path)) continue;
       final sev = _resolveCacheFindingSeverity(
         f,
+        detectedPlatform: detectedPlatform,
         usesContentHash: usesContentHash,
       );
       grouped.putIfAbsent((f.ruleId, sev), () => <CheckFinding>[]).add(f);
@@ -420,15 +452,52 @@ class StaticAuditor {
     return (grouped: grouped, okCount: okCount);
   }
 
-  static void _appendGroupedCacheFindings(
-    Map<(String, FindingSeverity), List<CheckFinding>> grouped,
-    List<AuditFinding> findings,
+  static const Set<String> _hostLockedCacheRules = <String>{
+    'F-01',
+    'F-02',
+    'F-03',
+    'F-04',
+    'F-07',
+  };
+
+  static bool _isGitHubPagesHostLockedCacheFinding(
+    HostPlatform platform,
+    CheckFinding finding,
   ) {
+    if (platform != HostPlatform.githubPages) return false;
+    if (!_hostLockedCacheRules.contains(finding.ruleId)) return false;
+    return !finding.message.startsWith('Returned HTTP ');
+  }
+
+  static const String _githubPagesCacheRemediation =
+      'GitHub Pages enforces a fixed Cache-Control: max-age=600 TTL across '
+      'all files and forbids custom cache headers; migrate to Firebase '
+      'Hosting, Cloudflare Pages, Netlify, or Vercel for custom Cache-Control '
+      'rules.';
+
+  static void _appendGroupedCacheFindings(
+    Map<(String, FindingSeverity), List<CheckFinding>> grouped, {
+    required HostPlatform detectedPlatform,
+    required List<AuditFinding> findings,
+  }) {
     for (final entry in grouped.entries) {
       final (ruleId, severity) = entry.key;
       final group = entry.value;
+      final isHostLocked = group.every(
+        (CheckFinding f) =>
+            _isGitHubPagesHostLockedCacheFinding(detectedPlatform, f),
+      );
+      final owner = isHostLocked ? FindingOwner.platform : FindingOwner.app;
+      final remediation = isHostLocked ? _githubPagesCacheRemediation : null;
       if (group.length == 1) {
-        findings.add(_toAuditFinding(group.first, severity));
+        findings.add(
+          _toAuditFinding(
+            group.first,
+            severity,
+            owner: owner,
+            remediation: remediation,
+          ),
+        );
         continue;
       }
       final paths = group.map((CheckFinding f) => f.path).toSet().toList();
@@ -436,10 +505,11 @@ class StaticAuditor {
         AuditFinding(
           id: ruleId,
           severity: severity,
-          owner: FindingOwner.app,
+          owner: owner,
           category: 'caching',
           title: '$ruleId (${paths.length} paths)',
           detail: '${paths.join(', ')}: ${group.first.message}',
+          remediation: remediation,
         ),
       );
     }
@@ -447,8 +517,12 @@ class StaticAuditor {
 
   FindingSeverity _resolveCacheFindingSeverity(
     CheckFinding finding, {
+    required HostPlatform detectedPlatform,
     required bool usesContentHash,
   }) {
+    if (_isGitHubPagesHostLockedCacheFinding(detectedPlatform, finding)) {
+      return FindingSeverity.warn;
+    }
     if (finding.severity == Severity.warn) return FindingSeverity.warn;
     if (usesContentHash || strictContentHash) return FindingSeverity.fail;
     final isImmutablePoison = finding.message.toLowerCase().contains(
@@ -463,14 +537,17 @@ class StaticAuditor {
 
   static AuditFinding _toAuditFinding(
     CheckFinding finding,
-    FindingSeverity severity,
-  ) => AuditFinding(
+    FindingSeverity severity, {
+    FindingOwner owner = FindingOwner.app,
+    String? remediation,
+  }) => AuditFinding(
     id: finding.ruleId,
     severity: severity,
-    owner: FindingOwner.app,
+    owner: owner,
     category: 'caching',
     title: '${finding.ruleId} (${finding.path})',
     detail: finding.message,
+    remediation: remediation,
   );
 
   static void _recordBuildAndHeaderFindings(
@@ -522,23 +599,140 @@ class StaticAuditor {
       return;
     }
     if (headers.crossOriginIsolated) return;
+    final isGitHubPages =
+        headers.detectedPlatform == HostPlatform.githubPages.name;
     findings.add(
       AuditFinding(
         id: 'HD-01',
         severity: FindingSeverity.warn,
-        owner: FindingOwner.app,
+        owner: isGitHubPages ? FindingOwner.platform : FindingOwner.app,
         category: 'headers',
         title: 'Missing COOP/COEP headers for multi-threaded Skwasm',
         detail:
             'COOP="${headers.coop ?? 'missing'}", '
             'COEP="${headers.coep ?? 'missing'}". Skwasm falls back to '
-            'single-threaded rendering.',
-        remediation:
-            'Serve "Cross-Origin-Opener-Policy: same-origin" and '
-            '"Cross-Origin-Embedder-Policy: credentialless" (or '
-            '"require-corp") to unlock multi-threaded Skwasm.',
+            'single-threaded rendering'
+            '${isGitHubPages ? ' (GitHub Pages forbids custom COOP/COEP '
+                      'headers).' : '.'}',
+        remediation: isGitHubPages
+            ? 'GitHub Pages does not support custom COOP/COEP headers; host '
+                  'on Cloudflare Pages, Firebase Hosting, Netlify, or Vercel '
+                  'to unlock multi-threaded Skwasm.'
+            : 'Serve "Cross-Origin-Opener-Policy: same-origin" and '
+                  '"Cross-Origin-Embedder-Policy: credentialless" (or '
+                  '"require-corp") to unlock multi-threaded Skwasm.',
       ),
     );
+  }
+
+  static void _recordHtmlMetadataFindings(
+    String rawIndexHtml,
+    BuildConfigSummary config,
+    List<AuditFinding> findings,
+  ) {
+    final indexHtml = rawIndexHtml.replaceAll(_htmlCommentPattern, '');
+    final htmlMatch = _htmlOpenTag.firstMatch(indexHtml);
+    if (htmlMatch != null && !_htmlLangAttr.hasMatch(htmlMatch.group(0)!)) {
+      findings.add(
+        const AuditFinding(
+          id: 'A11Y-HTML-01',
+          severity: FindingSeverity.warn,
+          owner: FindingOwner.app,
+          category: 'a11y',
+          title: 'Missing lang attribute on <html> element (WCAG 3.1.1)',
+          detail:
+              'Landing index.html opens <html> without a lang attribute '
+              '(e.g. lang="en"), preventing screen readers from selecting the '
+              'correct speech profile.',
+          remediation:
+              'Add lang="en" (or the app primary BCP 47 language) to '
+              '<html> in web/index.html.',
+        ),
+      );
+    }
+
+    _recordViewportMetaFinding(indexHtml, findings);
+
+    if (config.usesGstaticCanvasKitCdn &&
+        !_gstaticPreconnect.hasMatch(indexHtml)) {
+      findings.add(
+        const AuditFinding(
+          id: 'NET-01',
+          severity: FindingSeverity.info,
+          owner: FindingOwner.app,
+          category: 'network',
+          title: 'Missing preconnect hint for gstatic.com CanvasKit/Skwasm CDN',
+          detail:
+              'flutter_bootstrap.js loads CanvasKit/Skwasm from '
+              'https://www.gstatic.com without a matching <link '
+              'rel="preconnect"> hint in index.html.',
+          remediation:
+              'Add <link rel="preconnect" href="https://www.gstatic.com" '
+              'crossorigin> to <head> in web/index.html.',
+        ),
+      );
+    }
+
+    if (_defaultFlutterDescription.hasMatch(indexHtml)) {
+      findings.add(
+        const AuditFinding(
+          id: 'META-01',
+          severity: FindingSeverity.info,
+          owner: FindingOwner.app,
+          category: 'metadata',
+          title: 'Default Flutter template description in index.html',
+          detail:
+              'Landing HTML still contains the default template '
+              'meta description "A new Flutter project.".',
+          remediation:
+              'Update <meta name="description"> (and web/manifest.json) with '
+              'an app-specific description.',
+        ),
+      );
+    }
+  }
+
+  static void _recordViewportMetaFinding(
+    String indexHtml,
+    List<AuditFinding> findings,
+  ) {
+    final viewportMatch = _viewportMetaTag.firstMatch(indexHtml);
+    if (viewportMatch == null) {
+      findings.add(
+        const AuditFinding(
+          id: 'A11Y-HTML-02',
+          severity: FindingSeverity.info,
+          owner: FindingOwner.app,
+          category: 'a11y',
+          title: 'Missing static <meta name="viewport"> in index.html',
+          detail:
+              'Without a static viewport meta tag, Flutter Web dynamically '
+              'injects meta[name="viewport"][flt-viewport] with '
+              'user-scalable=no, blocking pinch-zoom (WCAG 1.4.4).',
+          remediation:
+              'Add <meta name="viewport" content="width=device-width, '
+              'initial-scale=1.0"> in web/index.html.',
+        ),
+      );
+      return;
+    }
+    if (_viewportZoomBlocked.hasMatch(viewportMatch.group(0)!)) {
+      findings.add(
+        const AuditFinding(
+          id: 'A11Y-HTML-02',
+          severity: FindingSeverity.warn,
+          owner: FindingOwner.app,
+          category: 'a11y',
+          title: 'Viewport meta disables pinch-zoom (WCAG 1.4.4)',
+          detail:
+              'Static <meta name="viewport"> sets user-scalable=no or '
+              'maximum-scale=1, preventing low-vision zoom.',
+          remediation:
+              'Remove user-scalable=no and maximum-scale=1 from <meta '
+              'name="viewport"> in web/index.html.',
+        ),
+      );
+    }
   }
 
   static bool _hasCompressedEncoding(String? encoding) {
@@ -604,6 +798,7 @@ class StaticAuditor {
     );
     if (jsEntry != null) entries.add(jsEntry);
 
+    final localRuntimes = <PayloadSizeEntry>[];
     for (final runtime in const <String>[
       'canvaskit/skwasm.wasm',
       'canvaskit/canvaskit.wasm',
@@ -613,10 +808,49 @@ class StaticAuditor {
         runtime,
         findings,
       );
-      if (runtimeEntry != null) entries.add(runtimeEntry);
+      if (runtimeEntry != null) {
+        entries.add(runtimeEntry);
+        localRuntimes.add(runtimeEntry);
+      }
     }
 
+    _recordUnusedLocalCanvasKitFinding(
+      localRuntimes: localRuntimes,
+      config: parsed.summary,
+      findings: findings,
+    );
+
     return entries;
+  }
+
+  static void _recordUnusedLocalCanvasKitFinding({
+    required List<PayloadSizeEntry> localRuntimes,
+    required BuildConfigSummary config,
+    required List<AuditFinding> findings,
+  }) {
+    if (localRuntimes.isEmpty || !config.usesGstaticCanvasKitCdn) return;
+    final paths = localRuntimes.map((PayloadSizeEntry e) => e.path).join(', ');
+    var totalDecoded = 0;
+    for (final entry in localRuntimes) {
+      totalDecoded += entry.decodedBytes ?? 0;
+    }
+    findings.add(
+      AuditFinding(
+        id: 'SZ-03',
+        severity: FindingSeverity.info,
+        owner: FindingOwner.app,
+        category: 'size',
+        title:
+            'Unused local canvaskit/ artifacts deployed alongside CDN runtime',
+        detail:
+            'Local $paths exist on the origin, but useLocalCanvasKit is not '
+            'enabled so Flutter loads CanvasKit/Skwasm from gstatic.com.',
+        remediation:
+            'Remove unused local canvaskit/ files from the deployed bundle, '
+            'or set useLocalCanvasKit: true to self-host.',
+        impactBytes: totalDecoded > 0 ? totalDecoded : null,
+      ),
+    );
   }
 
   Future<PayloadSizeEntry?> _measureArtifact({
@@ -661,8 +895,8 @@ class StaticAuditor {
           _isHtmlContentType(headResp.contentType)) {
         return null;
       }
-      final brotli = await _fetcher.measureBrotliWireBytes(uri);
-      return _buildRuntimeSizeEntry(relPath, headResp, brotli, findings);
+      final wire = await _fetcher.measureWireBytes(uri);
+      return _buildRuntimeSizeEntry(relPath, headResp, wire, findings);
     } on Exception {
       return null;
     }
@@ -671,19 +905,22 @@ class StaticAuditor {
   static PayloadSizeEntry _buildRuntimeSizeEntry(
     String relPath,
     HeadResponse headResp,
-    WireSizeMeasurement brotli,
+    WireSizeMeasurement wire,
     List<AuditFinding> findings,
   ) {
     final headIsIdentity = !_hasCompressedEncoding(headResp.contentEncoding);
-    final brotliOk = brotli.statusCode == 200;
-    final brotliCompressed =
-        brotliOk && _hasCompressedEncoding(brotli.contentEncoding);
-    final decodedBytes = headIsIdentity
-        ? (headResp.contentLengthHeader ??
-              (brotliOk && !brotliCompressed ? brotli.wireBytes : null))
-        : (brotliOk && !brotliCompressed ? brotli.wireBytes : null);
+    final wireOk = wire.statusCode == 200;
+    final encoding = _normalizeWireEncoding(wire.contentEncoding);
+    final isCompressed = encoding != 'identity';
+    final decodedBytes = _resolveDecodedRuntimeBytes(
+      headResp: headResp,
+      headIsIdentity: headIsIdentity,
+      wire: wire,
+      wireOk: wireOk,
+      isCompressed: isCompressed,
+    );
 
-    if (brotliOk && !brotliCompressed && brotli.wireBytes > 1024) {
+    if (wireOk && !isCompressed && wire.wireBytes > 1024) {
       findings.add(
         AuditFinding(
           id: 'SZ-02',
@@ -692,23 +929,48 @@ class StaticAuditor {
           category: 'size',
           title: 'Uncompressed self-hosted engine Wasm ($relPath)',
           detail:
-              '$relPath (${brotli.wireBytes} bytes) served without Brotli or '
+              '$relPath (${wire.wireBytes} bytes) served without Brotli or '
               'Gzip Content-Encoding.',
           remediation:
               'Enable Brotli/Gzip compression for application/wasm responses '
               'on the CDN or origin.',
-          impactBytes: brotli.wireBytes,
+          impactBytes: wire.wireBytes,
         ),
       );
     }
 
+    final isGzip = encoding == 'gzip';
+    final isBrOrZstd = encoding == 'br' || encoding == 'zstd';
     return PayloadSizeEntry(
       path: relPath,
       kind: 'engine_wasm',
       decodedBytes: decodedBytes,
-      brotliWireBytes: brotliCompressed ? brotli.wireBytes : null,
-      brotliEncoding: brotliCompressed ? brotli.contentEncoding : null,
+      gzipWireBytes: wireOk && isGzip ? wire.wireBytes : null,
+      brotliWireBytes: wireOk && isBrOrZstd ? wire.wireBytes : null,
+      brotliEncoding: wireOk && isBrOrZstd ? wire.contentEncoding : null,
     );
+  }
+
+  static int? _resolveDecodedRuntimeBytes({
+    required HeadResponse headResp,
+    required bool headIsIdentity,
+    required WireSizeMeasurement wire,
+    required bool wireOk,
+    required bool isCompressed,
+  }) {
+    if (headIsIdentity && headResp.contentLengthHeader != null) {
+      return headResp.contentLengthHeader;
+    }
+    return wireOk && !isCompressed ? wire.wireBytes : null;
+  }
+
+  static String _normalizeWireEncoding(String? encoding) {
+    if (encoding == null || encoding.trim().isEmpty) return 'identity';
+    final lower = encoding.toLowerCase();
+    if (lower.contains('br')) return 'br';
+    if (lower.contains('zstd')) return 'zstd';
+    if (lower.contains('gzip')) return 'gzip';
+    return 'identity';
   }
 
   static void _recordWasmSizeFindings(
@@ -716,25 +978,26 @@ class StaticAuditor {
     BuildConfigSummary config,
     List<AuditFinding> findings,
   ) {
-    final brotli = wasmEntry.brotliWireBytes;
-    if (brotli != null && brotli > _largeWasmBrotliBytes) {
-      final mib = (brotli / (1024 * 1024)).toStringAsFixed(2);
+    final wireBytes = wasmEntry.brotliWireBytes ?? wasmEntry.gzipWireBytes;
+    final wireLabel = wasmEntry.brotliWireBytes != null ? 'Brotli' : 'Gzip';
+    if (wireBytes != null && wireBytes > _largeWasmBrotliBytes) {
+      final mib = (wireBytes / (1024 * 1024)).toStringAsFixed(2);
       findings.add(
         AuditFinding(
           id: 'SZ-01',
           severity: FindingSeverity.warn,
           owner: FindingOwner.app,
           category: 'size',
-          title: 'Large main Wasm payload ($mib MiB Brotli)',
+          title: 'Large main Wasm payload ($mib MiB $wireLabel)',
           detail:
-              '${wasmEntry.path} transfers $brotli bytes over Brotli '
+              '${wasmEntry.path} transfers $wireBytes bytes over $wireLabel '
               '(${wasmEntry.decodedBytes ?? 0} bytes decoded)'
               '${config.deferredWasmSplitDetected ? '' : ' with no deferred '
                         '.part.wasm splits detected'}.',
           remediation:
               'Profile with Dart DevTools App Size and split heavy routes or '
               'data tables via deferred imports.',
-          impactBytes: brotli,
+          impactBytes: wireBytes,
         ),
       );
     }
@@ -901,21 +1164,40 @@ class StaticAuditor {
       );
     }
 
-    if (bloat.importedStringBytes >= _largeImportedStringsBytes) {
+    if (bloat.platformTableBytes > 0) {
+      findings.add(
+        AuditFinding(
+          id: 'WI-09',
+          severity: FindingSeverity.info,
+          owner: FindingOwner.platform,
+          category: 'wasm',
+          title: 'Flutter Web engine Unicode/font-fallback tables in Wasm',
+          detail:
+              '${bloat.platformTableCount} Flutter Web engine lookup table(s) '
+              'consume ${bloat.platformTableBytes} bytes inside '
+              'importedStringConstants (${bloat.importedStringBytes} bytes '
+              'total across ${bloat.importedStringCount} strings).',
+          impactBytes: bloat.platformTableBytes,
+        ),
+      );
+    }
+
+    if (bloat.appImportedStringBytes >= _largeImportedStringsBytes) {
       findings.add(
         AuditFinding(
           id: 'WI-08',
           severity: FindingSeverity.info,
           owner: FindingOwner.app,
           category: 'wasm',
-          title: 'Large importedStringConstants footprint',
+          title: 'Large app importedStringConstants footprint',
           detail:
-              '${bloat.importedStringCount} imported string constants total '
-              '${bloat.importedStringBytes} bytes.',
+              '${bloat.appImportedStringBytes} app string constant bytes '
+              '(${bloat.importedStringCount} total imported strings, '
+              'excluding ${bloat.platformTableBytes} engine table bytes).',
           remediation:
               'Externalize static JSON, localization tables, or embedded text '
               'bundles into fetched assets.',
-          impactBytes: bloat.importedStringBytes,
+          impactBytes: bloat.appImportedStringBytes,
         ),
       );
     }
@@ -941,26 +1223,30 @@ class StaticAuditor {
     if (parsed == null) return null;
 
     var probed = 0;
-    var totalBrotli = 0;
+    var totalWireBytes = 0;
+    final encodings = <String>{};
     for (final asset in parsed.assets.take(_maxProbedFonts)) {
-      final bytes = await _measureFontAssetBytes(baseUri, asset);
-      if (bytes != null) {
+      final measured = await _measureFontAssetBytes(baseUri, asset);
+      if (measured != null) {
         probed++;
-        totalBrotli += bytes;
+        totalWireBytes += measured.wireBytes;
+        encodings.add(measured.encoding);
       }
     }
+    final wireEncoding = _summarizeFontEncodings(encodings);
 
     final summary = FontAuditSummary(
       manifestPath: fontManifestPath,
       familyCount: parsed.familyCount,
       fontAssetCount: parsed.assets.length,
       probedFontCount: probed,
-      totalBrotliBytes: totalBrotli,
+      totalWireBytes: totalWireBytes,
+      wireEncoding: wireEncoding,
       embeddedTtfCount: embeddedTtfCount,
       sampleAssets: parsed.assets.take(6).toList(),
     );
 
-    if (parsed.assets.length > 6 || totalBrotli > _largeFontTotalBytes) {
+    if (parsed.assets.length > 6 || totalWireBytes > _largeFontTotalBytes) {
       findings.add(
         AuditFinding(
           id: 'FN-01',
@@ -970,17 +1256,24 @@ class StaticAuditor {
           title: 'Heavy eager FontManifest.json footprint',
           detail:
               '${parsed.familyCount} families / ${parsed.assets.length} font '
-              'assets ($totalBrotli Brotli bytes across $probed probed'
+              'assets ($totalWireBytes $wireEncoding wire bytes across $probed '
+              'probed'
               '${embeddedTtfCount > 0 ? '; plus $embeddedTtfCount embedded '
                         'TTF/OTF in Wasm' : ''}).',
           remediation:
               'Subset fonts (pyftsubset / Material tree-shaking) and prune '
               'unused weights from pubspec.yaml.',
-          impactBytes: totalBrotli > 0 ? totalBrotli : null,
+          impactBytes: totalWireBytes > 0 ? totalWireBytes : null,
         ),
       );
     }
     return summary;
+  }
+
+  static String _summarizeFontEncodings(Set<String> encodings) {
+    if (encodings.isEmpty) return 'none';
+    if (encodings.length == 1) return encodings.first;
+    return 'mixed';
   }
 
   static ({int familyCount, List<String> assets})? _parseFontManifest(
@@ -1013,19 +1306,25 @@ class StaticAuditor {
     }
   }
 
-  Future<int?> _measureFontAssetBytes(Uri baseUri, String assetPath) async {
+  Future<({int wireBytes, String encoding})?> _measureFontAssetBytes(
+    Uri baseUri,
+    String assetPath,
+  ) async {
     final candidates = <String>[
       'assets/$assetPath',
       if (!assetPath.startsWith('assets/')) assetPath,
     ];
     for (final rel in candidates) {
       try {
-        final measurement = await _fetcher.measureBrotliWireBytes(
+        final measurement = await _fetcher.measureWireBytes(
           baseUri.resolve(rel),
         );
         if (measurement.statusCode == 200 &&
             !_isHtmlContentType(measurement.contentType)) {
-          return measurement.wireBytes;
+          return (
+            wireBytes: measurement.wireBytes,
+            encoding: _normalizeWireEncoding(measurement.contentEncoding),
+          );
         }
       } on Exception {
         // Try fallback path or skip on network error.
@@ -1038,6 +1337,7 @@ class StaticAuditor {
     required Uri baseUri,
     required ParsedBuildConfig parsed,
     required WasmInspectionResult? wasmInspection,
+    required String bootstrapBody,
     required FetchedResponse? mjsResp,
     required FetchedResponse? jsResp,
     required List<AuditFinding> findings,
@@ -1049,35 +1349,70 @@ class StaticAuditor {
     }
     _addJsSourceMapCandidate(parsed.jsSupportRuntimePath, mjsResp, candidates);
     _addJsSourceMapCandidate(parsed.mainJsPath, jsResp, candidates);
+    _addBodySourceMapCandidate(
+      'flutter_bootstrap.js',
+      bootstrapBody,
+      candidates,
+    );
 
     final probes = <SourceMapProbe>[];
+    final seenResolved = <String>{};
     for (final (artifactPath, rawUrl) in candidates) {
       if (rawUrl.startsWith('data:')) continue;
-      final probe = await _headSourceMap(baseUri, artifactPath, rawUrl);
+      final resolvedUri = _tryResolveSourceMapUri(
+        baseUri,
+        artifactPath,
+        rawUrl,
+      );
+      if (resolvedUri == null) continue;
+      if (!seenResolved.add(resolvedUri.toString())) continue;
+      final probe = await _headSourceMap(artifactPath, rawUrl, resolvedUri);
       probes.add(probe);
       if (probe.reachable) {
-        final sizeNote = probe.contentLengthBytes != null
-            ? ' (${probe.contentLengthBytes} bytes)'
-            : '';
-        findings.add(
-          AuditFinding(
-            id: 'SM-01',
-            severity: FindingSeverity.warn,
-            owner: FindingOwner.app,
-            category: 'sourcemaps',
-            title: 'Publicly reachable source map for $artifactPath',
-            detail:
-                'HEAD ${probe.resolvedUrl} returned HTTP '
-                '${probe.statusCode}$sizeNote.',
-            remediation:
-                'Remove .map files from public hosting or restrict access to '
-                'internal symbolication tooling.',
-            impactBytes: probe.contentLengthBytes,
-          ),
-        );
+        _recordReachableSourceMapFinding(probe, findings);
       }
     }
     return probes;
+  }
+
+  static Uri? _tryResolveSourceMapUri(
+    Uri baseUri,
+    String artifactPath,
+    String rawUrl,
+  ) {
+    try {
+      return baseUri.resolve(artifactPath).resolve(rawUrl);
+    } on FormatException {
+      return null;
+    }
+  }
+
+  static void _recordReachableSourceMapFinding(
+    SourceMapProbe probe,
+    List<AuditFinding> findings,
+  ) {
+    final sizeNote = probe.contentLengthBytes != null
+        ? ' (${probe.contentLengthBytes} bytes)'
+        : '';
+    final leakNote = probe.leaksLocalPaths
+        ? ' Leaks local workstation paths (${probe.leakedPathPrefix}...).'
+        : '';
+    findings.add(
+      AuditFinding(
+        id: 'SM-01',
+        severity: FindingSeverity.warn,
+        owner: FindingOwner.app,
+        category: 'sourcemaps',
+        title: 'Publicly reachable source map for ${probe.artifactPath}',
+        detail:
+            'HEAD ${probe.resolvedUrl} returned HTTP '
+            '${probe.statusCode}$sizeNote.$leakNote',
+        remediation:
+            'Remove .map files from public hosting or restrict access to '
+            'internal symbolication tooling.',
+        impactBytes: probe.contentLengthBytes,
+      ),
+    );
   }
 
   static void _addJsSourceMapCandidate(
@@ -1086,8 +1421,16 @@ class StaticAuditor {
     List<(String, String)> into,
   ) {
     if (relPath == null || resp == null || resp.statusCode != 200) return;
-    final body = resp.body;
-    final tailStart = body.length > 2048 ? body.length - 2048 : 0;
+    _addBodySourceMapCandidate(relPath, resp.body, into);
+  }
+
+  static void _addBodySourceMapCandidate(
+    String relPath,
+    String body,
+    List<(String, String)> into,
+  ) {
+    if (body.isEmpty) return;
+    final tailStart = body.length > 65536 ? body.length - 16384 : 0;
     final tail = body.substring(tailStart);
     final matches = _jsSourceMapComment.allMatches(tail).toList();
     if (matches.isEmpty) return;
@@ -1098,17 +1441,18 @@ class StaticAuditor {
   }
 
   Future<SourceMapProbe> _headSourceMap(
-    Uri baseUri,
     String artifactPath,
     String rawSourceMapUrl,
+    Uri resolvedUri,
   ) async {
-    final artifactUri = baseUri.resolve(artifactPath);
-    final resolvedUri = artifactUri.resolve(rawSourceMapUrl);
     try {
       final headResp = await _fetcher.head(resolvedUri);
       final reachable =
           headResp.statusCode == 200 &&
           !_isHtmlContentType(headResp.contentType);
+      final leakedPrefix = reachable
+          ? await _detectSourceMapPathLeak(resolvedUri)
+          : null;
       return SourceMapProbe(
         artifactPath: artifactPath,
         sourceMappingUrl: rawSourceMapUrl,
@@ -1116,6 +1460,8 @@ class StaticAuditor {
         reachable: reachable,
         statusCode: headResp.statusCode,
         contentLengthBytes: headResp.contentLengthHeader,
+        leaksLocalPaths: leakedPrefix != null,
+        leakedPathPrefix: leakedPrefix,
       );
     } on Exception {
       return SourceMapProbe(
@@ -1124,6 +1470,17 @@ class StaticAuditor {
         resolvedUrl: resolvedUri.toString(),
         reachable: false,
       );
+    }
+  }
+
+  Future<String?> _detectSourceMapPathLeak(Uri resolvedUri) async {
+    try {
+      final prefix = await _fetcher.fetchPrefix(resolvedUri);
+      if (prefix.statusCode != 200 && prefix.statusCode != 206) return null;
+      final match = _localPathLeakPattern.firstMatch(prefix.body);
+      return match?.group(0);
+    } on Exception {
+      return null;
     }
   }
 

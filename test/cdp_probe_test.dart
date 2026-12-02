@@ -449,6 +449,242 @@ void main() {
       expect(byId['PR-A11Y-08']?.owner, FindingOwner.app);
     });
 
+    test('classifies PR-NET-03, PR-A11Y-10, PR-A11Y-11, 1.06 focus cutoff, '
+        'GitHub Pages COI, and max-age warm-cache caveat', () {
+      const rt = RuntimeFingerprint(
+        hasFlutterView: true,
+        hasCanvas: true,
+        hasFlutterGlobal: true,
+        hasFlutterConfiguration: true,
+        renderer: 'skwasm',
+        compileTarget: 'dart2wasm',
+        hasCanvasKit: false,
+        crossOriginIsolated: false,
+        isSoftwareRenderer: false,
+      );
+      const cold = ColdBootMetrics(
+        wireBytes: 2600000,
+        requestCount: 10,
+        topAssets: <TopColdAsset>[
+          TopColdAsset(
+            url: 'https://www.gstatic.com/skwasm.wasm',
+            path: '/skwasm.wasm',
+            wireBytes: 1250000,
+            category: 'engine',
+            percentOfColdBoot: 48.1,
+          ),
+          TopColdAsset(
+            url: 'https://kevmoo.github.io/app/assets/hero.jpg',
+            path: '/app/assets/hero.jpg',
+            wireBytes: 656000,
+            category: 'image',
+            mimeType: 'image/jpeg',
+            percentOfColdBoot: 25.2,
+          ),
+        ],
+      );
+      const warm = WarmReloadMetrics(
+        coldWireBytes: 2600000,
+        warmWireBytes: 0,
+        requestCount: 10,
+        fromDiskCacheCount: 10,
+        revalidated304Count: 0,
+        uncachedNetworkCount: 0,
+        entrypointDiskCachedWithMaxAge: true,
+        entrypointCacheControl: 'max-age=600',
+      );
+      final a11y = A11yProbeSummary(
+        domSemanticsNodeCount: 20,
+        axNonIgnoredNodeCount: 20,
+        unlabeledInteractiveCount: 2,
+        unlabeledInteractiveControls: const <UnlabeledInteractiveControl>[
+          UnlabeledInteractiveControl(
+            role: 'button',
+            nodeId: '47',
+            ancestorLabel: 'Reset',
+          ),
+          UnlabeledInteractiveControl(
+            role: 'button',
+            nodeId: '50',
+            ancestorLabel: 'Hint',
+          ),
+        ],
+        smallHitTargetCount: 1,
+        smallHitTargets: const <SmallHitTarget>[
+          SmallHitTarget(
+            tag: 'flt-semantics',
+            role: 'button',
+            ariaLabel: '59cd562',
+            width: 45,
+            height: 16,
+          ),
+        ],
+        focusContrastSamples: <FocusContrastSample>[
+          const FocusContrastSample(
+            tag: 'flt-semantics',
+            role: 'tab',
+            ariaLabel: 'SIMPLE',
+            contrastRatio: 1.16,
+            changedPixelCount: 40,
+          ),
+          for (var i = 1; i <= 5; i++)
+            FocusContrastSample(
+              tag: 'flt-semantics',
+              role: 'button',
+              ariaLabel: '$i',
+              contrastRatio: i.isEven ? 1.03 : 1.02,
+              changedPixelCount: 2,
+            ),
+        ],
+      );
+
+      final findings = CdpProbe.classifyFindings(
+        flutterReady: true,
+        detectedIframeUrl: null,
+        followedIframe: false,
+        runtime: rt,
+        coldBoot: cold,
+        warmReload: warm,
+        a11y: a11y,
+        a11yFocusRequested: true,
+        finalUrl: 'https://kevmoo.github.io/app/',
+        landingServerHeader: 'GitHub.com',
+      );
+      final byId = <String, AuditFinding>{for (final f in findings) f.id: f};
+
+      expect(byId['PR-RT-01']?.owner, FindingOwner.platform);
+      expect(byId['PR-NET-03']?.owner, FindingOwner.app);
+      expect(byId['PR-NET-03']?.impactBytes, 656000);
+      expect(byId['PR-CH-OK']?.detail, contains('max-age=600'));
+      expect(byId['PR-A11Y-04']?.detail, isNot(contains('table')));
+      expect(byId['PR-A11Y-10']?.owner, FindingOwner.app);
+      expect(byId['PR-A11Y-10']?.detail, contains('wrapped by "Reset"'));
+      expect(byId['PR-A11Y-11']?.owner, FindingOwner.app);
+      expect(byId['PR-A11Y-11']?.detail, contains('45x16px'));
+      expect(byId['PR-A11Y-07']?.detail, contains('1 of 6'));
+      expect(byId['PR-A11Y-08']?.detail, contains('5 control(s)'));
+      expect(byId['PR-A11Y-08']?.detail, contains('and 1 more'));
+    });
+
+    test(
+      'findUnlabeledInteractiveControls catches tooltip-wrapped empty buttons',
+      () {
+        final axNodes = <Map<String, Object?>>[
+          <String, Object?>{
+            'nodeId': '46',
+            'ignored': false,
+            'role': <String, Object?>{'value': 'generic'},
+            'name': <String, Object?>{'value': 'Reset'},
+            'childIds': <String>['47'],
+          },
+          <String, Object?>{
+            'nodeId': '47',
+            'parentId': '46',
+            'ignored': false,
+            'role': <String, Object?>{'value': 'button'},
+            'name': <String, Object?>{'value': ''},
+            'properties': <Map<String, Object?>>[
+              <String, Object?>{
+                'name': 'focusable',
+                'value': <String, Object?>{'value': true},
+              },
+            ],
+          },
+          <String, Object?>{
+            'nodeId': '48',
+            'ignored': false,
+            'role': <String, Object?>{'value': 'checkbox'},
+            'name': <String, Object?>{'value': 'Auto play'},
+            'properties': <Map<String, Object?>>[
+              <String, Object?>{
+                'name': 'focusable',
+                'value': <String, Object?>{'value': true},
+              },
+            ],
+          },
+          <String, Object?>{
+            'nodeId': '49',
+            'ignored': false,
+            'role': <String, Object?>{'value': 'button'},
+            'name': <String, Object?>{'value': ''},
+            'properties': <Map<String, Object?>>[
+              <String, Object?>{
+                'name': 'focusable',
+                'value': <String, Object?>{'value': true},
+              },
+              <String, Object?>{
+                'name': 'disabled',
+                'value': <String, Object?>{'value': true},
+              },
+            ],
+          },
+          <String, Object?>{
+            'nodeId': '50',
+            'ignored': true,
+            'role': <String, Object?>{'value': 'button'},
+            'name': <String, Object?>{'value': ''},
+            'properties': <Map<String, Object?>>[
+              <String, Object?>{
+                'name': 'focusable',
+                'value': <String, Object?>{'value': true},
+              },
+            ],
+          },
+        ];
+
+        final found = CdpProbe.findUnlabeledInteractiveControls(axNodes);
+        expect(found, hasLength(1));
+        expect(found.single.role, 'button');
+        expect(found.single.nodeId, '47');
+        expect(found.single.ancestorLabel, 'Reset');
+      },
+    );
+
+    test(
+      'extractTopColdAssets classifies subpath images separately from engine '
+      'and app wasm',
+      () {
+        final heroImg =
+            CdpNetworkRecord(
+                requestId: '1',
+                url: 'https://example.com/skwasm-demo/assets/hero.jpg',
+                method: 'GET',
+              )
+              ..mimeType = 'image/jpeg'
+              ..encodedDataLength = 300000;
+        final engineWasm =
+            CdpNetworkRecord(
+                requestId: '2',
+                url:
+                    'https://www.gstatic.com/flutter-canvaskit/rev/skwasm.wasm',
+                method: 'GET',
+              )
+              ..mimeType = 'application/wasm'
+              ..encodedDataLength = 1200000;
+        final customWasm =
+            CdpNetworkRecord(
+                requestId: '3',
+                url: 'https://example.com/skwasm-demo/decoder.wasm',
+                method: 'GET',
+              )
+              ..mimeType = 'application/wasm'
+              ..encodedDataLength = 250000;
+
+        final top = CdpProbe.extractTopColdAssets(<CdpNetworkRecord>[
+          heroImg,
+          engineWasm,
+          customWasm,
+        ], 1750000);
+        final byPath = <String, TopColdAsset>{for (final a in top) a.path: a};
+        expect(byPath['/skwasm-demo/assets/hero.jpg']?.category, 'image');
+        expect(
+          byPath['/flutter-canvaskit/rev/skwasm.wasm']?.category,
+          'engine',
+        );
+        expect(byPath['/skwasm-demo/decoder.wasm']?.category, 'app_code');
+      },
+    );
+
     test('serializes ProbeReport cleanly to JSON and remains OSS-clean', () {
       const report = ProbeReport(
         url: 'https://example.com/',

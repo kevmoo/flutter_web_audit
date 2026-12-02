@@ -783,6 +783,29 @@ const String inspectDomA11yScript = r'''
     allFocusable.push(el);
   }
 
+  const smallTargets = [];
+  for (const el of allFocusable) {
+    const tag = el.tagName.toLowerCase();
+    if (tag === 'a' && getComputedStyle(el).display === 'inline') {
+      continue;
+    }
+    const r = el.getBoundingClientRect();
+    const roundedW = Math.round(r.width);
+    const roundedH = Math.round(r.height);
+    if (roundedW < 24 || roundedH < 24) {
+      smallTargets.push({
+        tag,
+        id: el.id || '',
+        role: (el.getAttribute('role') || '').toLowerCase(),
+        ariaLabel: (el.getAttribute('aria-label') || el.textContent || '')
+          .trim()
+          .slice(0, 80),
+        width: roundedW,
+        height: roundedH,
+      });
+    }
+  }
+
   const sampledElements = allFocusable.slice(0, 12);
   window.__fwaFocusTargets = sampledElements;
   const focusableControls = sampledElements.map((el, index) => {
@@ -815,6 +838,7 @@ const String inspectDomA11yScript = r'''
     hasRootWrappingMenubar,
     textEditingInputs,
     unlabeledInputs,
+    smallTargets,
     focusableCount: allFocusable.length,
     focusableControls,
     silentReparentBlurs: silentBlurs,

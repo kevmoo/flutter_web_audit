@@ -165,6 +165,18 @@ class ReportFormatter {
         '(total ${cold.totalLongTaskMs}ms, max ${cold.maxLongTaskMs}ms)',
       )
       ..writeln('- **Console Errors**: ${cold.consoleErrorCount}');
+    if (cold.topAssets.isNotEmpty) {
+      final topSummary = cold.topAssets
+          .take(4)
+          .map((TopColdAsset a) {
+            final pct = a.percentOfColdBoot != null
+                ? ', ${a.percentOfColdBoot}%'
+                : '';
+            return '`${a.path}` (${_formatBytes(a.wireBytes)}$pct)';
+          })
+          .join(', ');
+      buf.writeln('- **Top Cold Assets**: $topSummary');
+    }
   }
 
   static void _writeWarmReload(StringBuffer buf, WarmReloadMetrics? warm) {
@@ -314,10 +326,13 @@ class ReportFormatter {
         '${_formatBytes(wasm.unstrippedNameSectionBytes)}',
       );
     final bloat = wasm.stringBloat;
+    final platformNote = bloat.platformTableBytes > 0
+        ? ', incl. ${_formatBytes(bloat.platformTableBytes)} engine tables'
+        : '';
     buf.writeln(
       '- **String / Data Bloat**: '
       '${bloat.importedStringCount} imported strings '
-      '(${_formatBytes(bloat.importedStringBytes)}), '
+      '(${_formatBytes(bloat.importedStringBytes)}$platformNote), '
       '${bloat.base64BlobCount} base64 blobs '
       '(${_formatBytes(bloat.base64BlobBytes)}, '
       '${bloat.embeddedTtfCount} embedded TTF/OTF), '
@@ -329,6 +344,9 @@ class ReportFormatter {
 
   static void _writeFontSummary(StringBuffer buf, FontAuditSummary? fonts) {
     if (fonts == null) return;
+    final encodingLabel = fonts.wireEncoding == 'none'
+        ? 'wire'
+        : '${fonts.wireEncoding} wire';
     buf
       ..writeln()
       ..writeln('## Font Manifest')
@@ -336,7 +354,7 @@ class ReportFormatter {
       ..writeln(
         '- **Families / Assets**: ${fonts.familyCount} families, '
         '${fonts.fontAssetCount} font assets '
-        '(${_formatBytes(fonts.totalBrotliBytes)} Brotli across '
+        '(${_formatBytes(fonts.totalWireBytes)} $encodingLabel across '
         '${fonts.probedFontCount} probed; '
         '${fonts.embeddedTtfCount} embedded in Wasm)',
       );

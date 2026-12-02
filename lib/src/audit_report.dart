@@ -55,6 +55,7 @@ class AuditReport {
 
   static Map<String, int> _buildSummary(List<AuditFinding> allFindings) =>
       <String, int>{
+        'total_findings': allFindings.length,
         'fail': _countSeverity(allFindings, FindingSeverity.fail),
         'warn': _countSeverity(allFindings, FindingSeverity.warn),
         'info': _countSeverity(allFindings, FindingSeverity.info),

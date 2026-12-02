@@ -1113,5 +1113,34 @@ void main() {
         isTrue,
       );
     });
+
+    test(
+      'detectHostPlatform identifies GitHub Pages from headers or github.io',
+      () {
+        expect(
+          detectHostPlatform(const <String, String>{'server': 'GitHub.com'}),
+          HostPlatform.githubPages,
+        );
+        expect(
+          detectHostPlatform(const <String, String>{
+            'X-GitHub-Request-Id': 'abc',
+          }),
+          HostPlatform.githubPages,
+        );
+        expect(
+          detectHostPlatform(
+            const <String, String>{},
+            uri: Uri.parse('https://kevmoo.github.io/slide_puzzle/'),
+          ),
+          HostPlatform.githubPages,
+        );
+        expect(
+          detectHostPlatform(const <String, String>{
+            'vary': 'x-fh-requested-host, accept-encoding',
+          }),
+          HostPlatform.firebase,
+        );
+      },
+    );
   });
 }

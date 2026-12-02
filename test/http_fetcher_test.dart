@@ -360,6 +360,99 @@ void main() {
         throwsA(isA<HttpFetchException>()),
       );
     });
+
+    test(
+      'measureWireBytes negotiates br, gzip and fetchPrefix caps large bodies',
+      () async {
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+
+        String? capturedAccept;
+        String? capturedRange;
+        final gzipPayload = gzip.encode(List<int>.filled(4096, 0x41));
+        final bigMap = utf8.encode(
+          '{"version":3,"sources":["file:///Users/dev/app.dart"],'
+          '"mappings":"${'A' * 32768}"}',
+        );
+
+        server.listen((HttpRequest req) async {
+          if (req.uri.path == '/gzip-only.wasm') {
+            capturedAccept = req.headers.value('accept-encoding');
+            if ((capturedAccept ?? '').contains('gzip')) {
+              req.response.headers
+                ..set('content-type', 'application/wasm')
+                ..set('content-encoding', 'gzip');
+              req.response.add(gzipPayload);
+            } else {
+              req.response.add(List<int>.filled(4096, 0x41));
+            }
+          } else if (req.uri.path == '/big.map') {
+            capturedRange = req.headers.value('range');
+            req.response.headers.set('content-type', 'application/json');
+            req.response.add(bigMap);
+          }
+          await req.response.close();
+        });
+
+        final fetcher = HttpFetcher(allowPrivateIps: true);
+        addTearDown(fetcher.close);
+
+        final wire = await fetcher.measureWireBytes(
+          Uri.parse('http://127.0.0.1:${server.port}/gzip-only.wasm'),
+        );
+        expect(capturedAccept, 'br, gzip');
+        expect(wire.contentEncoding, 'gzip');
+        expect(wire.wireBytes, gzipPayload.length);
+
+        final prefix = await fetcher.fetchPrefix(
+          Uri.parse('http://127.0.0.1:${server.port}/big.map'),
+          maxPrefixBytes: 256,
+        );
+        expect(capturedRange, 'bytes=0-255');
+        expect(prefix.bodyBytes.length, 256);
+        expect(prefix.body, contains('file:///Users/dev/app.dart'));
+
+        await expectLater(
+          fetcher.fetchPrefix(
+            Uri.parse('http://127.0.0.1:${server.port}/big.map'),
+            maxPrefixBytes: 0,
+          ),
+          throwsA(isA<RangeError>()),
+        );
+      },
+    );
+
+    test(
+      'fetchPrefix decodes server-forced gzip responses up to maxPrefixBytes',
+      () async {
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+
+        final gzMap = gzip.encode(
+          utf8.encode(
+            '{"version":3,"sources":["file:///Users/dev/secret.dart"],'
+            '"mappings":"${'B' * 8192}"}',
+          ),
+        );
+        server.listen((HttpRequest req) async {
+          req.response.headers
+            ..set('content-type', 'application/json')
+            ..set('content-encoding', 'gzip');
+          req.response.add(gzMap);
+          await req.response.close();
+        });
+
+        final fetcher = HttpFetcher(allowPrivateIps: true);
+        addTearDown(fetcher.close);
+
+        final prefix = await fetcher.fetchPrefix(
+          Uri.parse('http://127.0.0.1:${server.port}/forced-gzip.map'),
+          maxPrefixBytes: 128,
+        );
+        expect(prefix.bodyBytes.length, 128);
+        expect(prefix.body, contains('file:///Users/dev/secret.dart'));
+      },
+    );
   });
 }
 

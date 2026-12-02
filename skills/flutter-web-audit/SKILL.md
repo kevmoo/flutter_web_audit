@@ -37,13 +37,17 @@ auto-detected), `--no-wasm` (JS-only deployments), and `--timeout <seconds>`.
 Read the compact JSON output (`needs_tier1_wrapper_resolution`, `wrapper_kind`,
 `findings`, `payload_sizes`, `wasm_inspection`, `font_audit`, `source_maps`,
 `summary`). Exit codes: `0` (no `fail` findings), `1` (`fail` finding or fatal
-error), `64` (invalid usage).
+error — including in `audit` whenever `static_audit` has `fail > 0`, even if
+`probe_audit` succeeds), `64` (invalid usage).
 
 Tier 0 already covers wrapper/iframe/Rocket Loader detection, HTTP caching and
-COOP/COEP headers, Brotli vs. decoded payload sizes, Wasm binary inspection
-(WasmGC features, unstripped `name` section, embedded base64 TTFs, inline SVG
-paths, eager grammar clusters), `FontManifest.json`, and `sourceMappingURL`
-exposure. Stop here when those answer the user's question.
+COOP/COEP headers (including Firebase Hosting and GitHub Pages host detection),
+Brotli/Gzip vs. decoded payload sizes, unused local `canvaskit/` detection,
+HTML/viewport/preconnect/metadata checks, Wasm binary inspection (WasmGC
+features, unstripped `name` section, platform Unicode/font-fallback vs. app
+`importedStringConstants`, embedded base64 TTFs, inline SVG paths, eager grammar
+clusters), `FontManifest.json`, and `sourceMappingURL` exposure (including local
+workstation path leaks). Stop here when those answer the user's question.
 
 ## Tier 1: Live Runtime & Accessibility (Chrome CDP)
 
@@ -59,14 +63,20 @@ flutter_web_audit audit --json <url>
 ```
 
 Useful flags: `--warm` (2-launch cold vs. warm disk-cache comparison),
-`--a11y-focus` (WCAG 1.4.11 canvas focus-ring contrast), `--viewport <WxH>`
-(default `1440x900`), `--chrome-binary <path>`, `--allow-private-ips`, and
-`--timeout <seconds>` (default `25`).
+`--a11y-focus` (WCAG 1.4.11 / 2.4.7 canvas focus-ring contrast),
+`--viewport <WxH>` (default `1440x900`), `--chrome-binary <path>`,
+`--allow-private-ips`, and `--timeout <seconds>` (default `25`).
 
-Tier 1 automates cold/warm boot timing, active renderer fingerprinting (`skwasm`
-vs. `canvaskit`, `crossOriginIsolated`), `<flt-semantics-placeholder>`
-activation + AX tree checks, `<flt-text-editing-host>` off-screen IME checks,
-and CDP keyboard-trap / `silentReparentBlur` detection.
+Tier 1 automates cold/warm boot timing, top cold-boot network asset offenders
+(`cold_boot.top_assets`), active renderer fingerprinting (`skwasm` vs.
+`canvaskit`, `crossOriginIsolated`), `<flt-semantics-placeholder>` activation +
+AX tree checks (including unlabeled focusable interactive AXNodes and `<24x24px`
+WCAG 2.5.8 hit targets), `<flt-text-editing-host>` off-screen IME checks, and
+CDP keyboard-trap / `silentReparentBlur` detection.
+
+When an audited app exposes multiple tabs, routes, or visual themes, note that
+Tier 1 probes the initial view only; inspect secondary tabs/themes separately if
+foreground/background text contrast (WCAG 1.4.3) is in scope.
 
 > [!NOTE]
 >

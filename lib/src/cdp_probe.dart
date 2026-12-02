@@ -7,6 +7,7 @@ import 'cdp_a11y_scripts.dart';
 import 'chrome_cdp.dart';
 import 'findings.dart';
 import 'http_fetcher.dart';
+import 'url_checker.dart';
 
 const String _m3FocusUpstreamIssue =
     'https://github.com/flutter/flutter/issues/186044';
@@ -14,6 +15,38 @@ const String _reparentBlurUpstreamIssue =
     'https://github.com/flutter/flutter/pull/192963';
 
 const List<String> _structuralRoles = <String>['heading', 'list', 'table'];
+
+const Set<String> _interactiveAxRoles = <String>{
+  'button',
+  'link',
+  'tab',
+  'checkbox',
+  'switch',
+  'menuitem',
+  'menuitemcheckbox',
+  'menuitemradio',
+  'radio',
+  'slider',
+  'combobox',
+  'textbox',
+  'searchbox',
+  'spinbutton',
+};
+
+const Set<String> _wrapperAxRoles = <String>{'generic', 'none', 'group'};
+
+const int _largeColdAssetMinBytes = 150 * 1024;
+const int _largeColdAssetPctMinBytes = 64 * 1024;
+const double _largeColdAssetMinPercent = 15.0;
+
+final RegExp _imageUrlPattern = RegExp(
+  r'\.(?:jpe?g|png|webp|avif|gif|svg|bmp|ico)(?:[?#]|$)',
+  caseSensitive: false,
+);
+final RegExp _scriptUrlPattern = RegExp(
+  r'\.(?:m?js)(?:[?#]|$)',
+  caseSensitive: false,
+);
 
 const List<String> _ignoredIframeHints = <String>[
   'googletagmanager.com',
@@ -214,6 +247,34 @@ class RuntimeFingerprint {
       path.contains('main.dart') && path.endsWith('.js');
 }
 
+/// One large network transfer observed during cold boot.
+class TopColdAsset {
+  const TopColdAsset({
+    required this.url,
+    required this.path,
+    required this.wireBytes,
+    required this.category,
+    this.mimeType,
+    this.percentOfColdBoot,
+  });
+
+  final String url;
+  final String path;
+  final int wireBytes;
+  final String category;
+  final String? mimeType;
+  final double? percentOfColdBoot;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'url': url,
+    'path': path,
+    'wire_bytes': wireBytes,
+    'category': category,
+    if (mimeType != null) 'mime_type': mimeType,
+    if (percentOfColdBoot != null) 'percent_of_cold_boot': percentOfColdBoot,
+  };
+}
+
 /// Cold-load network, mount timing, heap, and long-task measurements.
 class ColdBootMetrics {
   const ColdBootMetrics({
@@ -221,6 +282,7 @@ class ColdBootMetrics {
     required this.requestCount,
     this.failedRequestCount = 0,
     this.duplicateAssetUrls = const <String>[],
+    this.topAssets = const <TopColdAsset>[],
     this.flutterViewMountMs,
     this.canvasMountMs,
     this.firstPostBootRafMs,
@@ -237,6 +299,7 @@ class ColdBootMetrics {
   final int requestCount;
   final int failedRequestCount;
   final List<String> duplicateAssetUrls;
+  final List<TopColdAsset> topAssets;
   final int? flutterViewMountMs;
   final int? canvasMountMs;
   final int? firstPostBootRafMs;
@@ -254,6 +317,8 @@ class ColdBootMetrics {
     'failed_request_count': failedRequestCount,
     if (duplicateAssetUrls.isNotEmpty)
       'duplicate_asset_urls': duplicateAssetUrls,
+    if (topAssets.isNotEmpty)
+      'top_assets': topAssets.map((TopColdAsset a) => a.toJson()).toList(),
     if (flutterViewMountMs != null) 'flutter_view_mount_ms': flutterViewMountMs,
     if (canvasMountMs != null) 'canvas_mount_ms': canvasMountMs,
     if (firstPostBootRafMs != null)
@@ -282,6 +347,8 @@ class WarmReloadMetrics {
     this.fromServiceWorkerCount = 0,
     required this.revalidated304Count,
     required this.uncachedNetworkCount,
+    this.entrypointDiskCachedWithMaxAge = false,
+    this.entrypointCacheControl,
     this.flutterViewMountMs,
     this.canvasMountMs,
     this.firstPostBootRafMs,
@@ -295,6 +362,8 @@ class WarmReloadMetrics {
   final int fromServiceWorkerCount;
   final int revalidated304Count;
   final int uncachedNetworkCount;
+  final bool entrypointDiskCachedWithMaxAge;
+  final String? entrypointCacheControl;
   final int? flutterViewMountMs;
   final int? canvasMountMs;
   final int? firstPostBootRafMs;
@@ -321,6 +390,10 @@ class WarmReloadMetrics {
       'from_service_worker_count': fromServiceWorkerCount,
     'revalidated_304_count': revalidated304Count,
     'uncached_network_count': uncachedNetworkCount,
+    if (entrypointDiskCachedWithMaxAge)
+      'entrypoint_disk_cached_with_max_age': true,
+    if (entrypointCacheControl != null)
+      'entrypoint_cache_control': entrypointCacheControl,
     if (flutterViewMountMs != null) 'flutter_view_mount_ms': flutterViewMountMs,
     if (canvasMountMs != null) 'canvas_mount_ms': canvasMountMs,
     if (firstPostBootRafMs != null)
@@ -408,6 +481,67 @@ class KeyboardStep {
   };
 }
 
+/// A focusable interactive Chrome AXNode missing an accessible name
+/// (WCAG 4.1.2).
+class UnlabeledInteractiveControl {
+  const UnlabeledInteractiveControl({
+    required this.role,
+    this.nodeId = '',
+    this.ancestorLabel,
+  });
+
+  final String role;
+  final String nodeId;
+  final String? ancestorLabel;
+
+  String get displayLabel => ancestorLabel != null
+      ? 'role=$role (empty name; wrapped by "$ancestorLabel")'
+      : 'role=$role (empty name)';
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'role': role,
+    if (nodeId.isNotEmpty) 'node_id': nodeId,
+    if (ancestorLabel != null) 'ancestor_label': ancestorLabel,
+  };
+}
+
+/// A focusable control smaller than WCAG 2.5.8's `24x24px` minimum hit target.
+class SmallHitTarget {
+  const SmallHitTarget({
+    required this.tag,
+    this.id = '',
+    this.role = '',
+    this.ariaLabel = '',
+    required this.width,
+    required this.height,
+  });
+
+  final String tag;
+  final String id;
+  final String role;
+  final String ariaLabel;
+  final int width;
+  final int height;
+
+  String get displayLabel {
+    final parts = <String>[
+      if (id.isNotEmpty) '$tag#$id' else tag,
+      if (role.isNotEmpty) 'role=$role',
+      if (ariaLabel.isNotEmpty) '"$ariaLabel"',
+    ];
+    return '${parts.join(' ')} (${width}x${height}px)';
+  }
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'tag': tag,
+    if (id.isNotEmpty) 'id': id,
+    if (role.isNotEmpty) 'role': role,
+    if (ariaLabel.isNotEmpty) 'aria_label': ariaLabel,
+    'width': width,
+    'height': height,
+  };
+}
+
 /// WCAG 1.4.11 canvas focus-indicator contrast measurement for one control.
 class FocusContrastSample {
   const FocusContrastSample({
@@ -436,7 +570,7 @@ class FocusContrastSample {
   bool get isM3TenPercentCeiling =>
       !skipped &&
       contrastRatio != null &&
-      contrastRatio! > 1.02 &&
+      contrastRatio! >= 1.06 &&
       contrastRatio! <= 1.35;
 
   String get displayLabel {
@@ -476,6 +610,10 @@ class A11yProbeSummary {
     this.stutteredLabels = const <String>[],
     this.unlabeledInputCount = 0,
     this.unlabeledInputs = const <String>[],
+    this.unlabeledInteractiveCount = 0,
+    this.unlabeledInteractiveControls = const <UnlabeledInteractiveControl>[],
+    this.smallHitTargetCount = 0,
+    this.smallHitTargets = const <SmallHitTarget>[],
     this.hasRootWrappingMenubar = false,
     this.offscreenImeInputs = const <OffscreenImeInput>[],
     this.focusableCount = 0,
@@ -498,6 +636,10 @@ class A11yProbeSummary {
   final List<String> stutteredLabels;
   final int unlabeledInputCount;
   final List<String> unlabeledInputs;
+  final int unlabeledInteractiveCount;
+  final List<UnlabeledInteractiveControl> unlabeledInteractiveControls;
+  final int smallHitTargetCount;
+  final List<SmallHitTarget> smallHitTargets;
   final bool hasRootWrappingMenubar;
   final List<OffscreenImeInput> offscreenImeInputs;
   final int focusableCount;
@@ -524,6 +666,18 @@ class A11yProbeSummary {
     'unlabeled_input_count': unlabeledInputCount,
     if (unlabeledInputs.isNotEmpty)
       'unlabeled_inputs': unlabeledInputs.take(10).toList(),
+    'unlabeled_interactive_count': unlabeledInteractiveCount,
+    if (unlabeledInteractiveControls.isNotEmpty)
+      'unlabeled_interactive_controls': unlabeledInteractiveControls
+          .take(10)
+          .map((UnlabeledInteractiveControl c) => c.toJson())
+          .toList(),
+    'small_hit_target_count': smallHitTargetCount,
+    if (smallHitTargets.isNotEmpty)
+      'small_hit_targets': smallHitTargets
+          .take(10)
+          .map((SmallHitTarget t) => t.toJson())
+          .toList(),
     'has_root_wrapping_menubar': hasRootWrappingMenubar,
     'has_offscreen_ime_trap': hasOffscreenImeTrap,
     if (offscreenImeInputs.isNotEmpty)
@@ -604,6 +758,7 @@ class ProbeReport {
   };
 
   Map<String, int> _buildSummary() => <String, int>{
+    'total_findings': findings.length,
     'fail': _countSeverity(FindingSeverity.fail),
     'warn': _countSeverity(FindingSeverity.warn),
     'info': _countSeverity(FindingSeverity.info),
@@ -707,6 +862,8 @@ class CdpProbe {
         warmReload: warmMetrics,
         a11y: cold.a11y,
         a11yFocusRequested: options.a11yFocus,
+        finalUrl: cold.finalUrl,
+        landingServerHeader: cold.landingServerHeader,
       );
 
       return ProbeReport(
@@ -850,9 +1007,14 @@ class CdpProbe {
       );
       final a11y = await _runA11yAudit(session);
       final href = _asNonEmptyString(rawFp['href']) ?? effectiveUri.toString();
+      final landingServer = _extractLandingServerHeader(
+        session.requests,
+        effectiveUri,
+      );
 
       return _ColdPassResult(
         finalUrl: href,
+        landingServerHeader: landingServer,
         flutterReady: readiness.ready,
         detectedIframeUrl: readiness.hasFlutterView ? null : detectedIframe,
         detectedIframeUrls: readiness.hasFlutterView
@@ -890,6 +1052,7 @@ class CdpProbe {
         coldWireBytes: coldWireBytes,
         requests: session.requests,
         rawFp: rawFp,
+        targetUri: targetUrl,
       );
     } finally {
       await session.close();
@@ -1394,8 +1557,14 @@ class CdpProbe {
     WarmReloadMetrics? warmReload,
     required A11yProbeSummary a11y,
     bool a11yFocusRequested = false,
+    String? finalUrl,
+    String? landingServerHeader,
   }) {
     final findings = <AuditFinding>[];
+    final isGitHubPages = _isGitHubPagesTarget(
+      finalUrl: finalUrl,
+      serverHeader: landingServerHeader,
+    );
     _addWrapperFindings(detectedIframeUrl, followedIframe, findings);
     _addBootFindings(
       flutterReady: flutterReady,
@@ -1405,7 +1574,12 @@ class CdpProbe {
       coldBoot: coldBoot,
       findings: findings,
     );
-    _addRuntimeAndNetworkFindings(runtime, coldBoot, findings);
+    _addRuntimeAndNetworkFindings(
+      runtime,
+      coldBoot,
+      findings,
+      isGitHubPages: isGitHubPages,
+    );
     if (warmReload != null) {
       _addWarmReloadFindings(warmReload, findings);
     }
@@ -1417,6 +1591,12 @@ class CdpProbe {
       findings: findings,
     );
     return findings;
+  }
+
+  static bool _isGitHubPagesTarget({String? finalUrl, String? serverHeader}) {
+    final headers = <String, String>{'server': ?serverHeader};
+    final uri = finalUrl != null ? Uri.tryParse(finalUrl) : null;
+    return detectHostPlatform(headers, uri: uri) == HostPlatform.githubPages;
   }
 
   static void _addWrapperFindings(
@@ -1562,26 +1742,41 @@ class CdpProbe {
   static void _addRuntimeAndNetworkFindings(
     RuntimeFingerprint runtime,
     ColdBootMetrics coldBoot,
-    List<AuditFinding> findings,
-  ) {
+    List<AuditFinding> findings, {
+    bool isGitHubPages = false,
+  }) {
     if (runtime.renderer == 'skwasm' && !runtime.crossOriginIsolated) {
       findings.add(
-        const AuditFinding(
+        AuditFinding(
           id: 'PR-RT-01',
           severity: FindingSeverity.warn,
-          owner: FindingOwner.app,
+          owner: isGitHubPages ? FindingOwner.platform : FindingOwner.app,
           category: 'runtime',
           title: 'Skwasm running single-threaded (not crossOriginIsolated)',
           detail:
               'window.crossOriginIsolated is false; Skwasm cannot spawn '
-              'SharedArrayBuffer render workers.',
-          remediation:
-              'Serve Cross-Origin-Opener-Policy: same-origin and '
-              'Cross-Origin-Embedder-Policy: credentialless (or require-corp).',
+              'SharedArrayBuffer render workers'
+              '${isGitHubPages ? ' (GitHub Pages forbids custom COOP/COEP '
+                        'headers).' : '.'}',
+          remediation: isGitHubPages
+              ? 'GitHub Pages does not support custom COOP/COEP headers; host '
+                    'on Cloudflare Pages, Firebase Hosting, Netlify, or Vercel '
+                    'to unlock multi-threaded Skwasm.'
+              : 'Serve Cross-Origin-Opener-Policy: same-origin and '
+                    'Cross-Origin-Embedder-Policy: credentialless (or '
+                    'require-corp).',
         ),
       );
     }
 
+    _addDuplicateNetworkFindings(coldBoot, findings);
+    _addLargeColdAssetFinding(coldBoot, findings);
+  }
+
+  static void _addDuplicateNetworkFindings(
+    ColdBootMetrics coldBoot,
+    List<AuditFinding> findings,
+  ) {
     final fontDuplicates = coldBoot.duplicateAssetUrls
         .where(_fontUrlPattern.hasMatch)
         .toList();
@@ -1624,6 +1819,63 @@ class CdpProbe {
         ),
       );
     }
+  }
+
+  static void _addLargeColdAssetFinding(
+    ColdBootMetrics coldBoot,
+    List<AuditFinding> findings,
+  ) {
+    final offenders = coldBoot.topAssets.where(_isLargeNonCodeAsset).toList();
+    if (offenders.isEmpty) return;
+
+    var totalBytes = 0;
+    for (final a in offenders) {
+      totalBytes += a.wireBytes;
+    }
+    final summary = offenders.take(4).map(_formatColdAssetSample).join(', ');
+    final extra = offenders.length > 4
+        ? ', and ${offenders.length - 4} more'
+        : '';
+    final hasImages = offenders.any((TopColdAsset a) => a.category == 'image');
+    final remediation = hasImages
+        ? 'Strip EXIF/ICC metadata and recompress large images (WebP/AVIF or '
+              'quality-80 JPEG), and defer off-screen or inactive-tab assets '
+              'past initial boot.'
+        : 'Subset large fonts (pyftsubset / Material tree-shaking) or defer '
+              'heavy non-critical assets past initial boot.';
+    findings.add(
+      AuditFinding(
+        id: 'PR-NET-03',
+        severity: FindingSeverity.warn,
+        owner: FindingOwner.app,
+        category: 'network',
+        title: 'Large non-code asset(s) fetched on cold boot',
+        detail:
+            '${offenders.length} non-code asset(s) transferred $totalBytes '
+            'wire bytes during initial load: $summary$extra.',
+        remediation: remediation,
+        impactBytes: totalBytes,
+      ),
+    );
+  }
+
+  static bool _isLargeNonCodeAsset(TopColdAsset asset) {
+    if (asset.category == 'engine' ||
+        asset.category == 'app_code' ||
+        asset.category == 'script') {
+      return false;
+    }
+    if (asset.wireBytes >= _largeColdAssetMinBytes) return true;
+    final pct = asset.percentOfColdBoot ?? 0.0;
+    return asset.wireBytes >= _largeColdAssetPctMinBytes &&
+        pct >= _largeColdAssetMinPercent;
+  }
+
+  static String _formatColdAssetSample(TopColdAsset asset) {
+    final pct = asset.percentOfColdBoot != null
+        ? ', ${asset.percentOfColdBoot}% of cold boot'
+        : '';
+    return '${asset.path} (${asset.wireBytes} B$pct)';
   }
 
   static void _addWarmReloadFindings(
@@ -1680,6 +1932,11 @@ class CdpProbe {
     }
 
     if (!excessiveRevalidations && !uncachedWarm && warm.coldWireBytes > 0) {
+      final entrypointNote = warm.entrypointDiskCachedWithMaxAge
+          ? ' Note: entrypoint(s) skipped 304 revalidation due to '
+                '"${warm.entrypointCacheControl ?? 'positive max-age'}", '
+                'which can serve stale builds within that TTL window.'
+          : '';
       findings.add(
         AuditFinding(
           id: 'PR-CH-OK',
@@ -1690,7 +1947,8 @@ class CdpProbe {
           detail:
               'Wire bytes dropped from ${warm.coldWireBytes} to '
               '${warm.warmWireBytes} (${warm.fromDiskCacheCount} disk-cache '
-              'hit(s), ${warm.revalidated304Count} 304 revalidation(s)).',
+              'hit(s), ${warm.revalidated304Count} 304 revalidation(s)).'
+              '$entrypointNote',
         ),
       );
     }
@@ -1750,17 +2008,19 @@ class CdpProbe {
           severity: FindingSeverity.warn,
           owner: FindingOwner.app,
           category: 'a11y',
-          title: 'Missing structural roles in accessibility tree',
+          title: 'Missing heading role in accessibility tree',
           detail:
               'Populated semantics tree (${a11y.domSemanticsNodeCount} DOM / '
-              '${a11y.axNonIgnoredNodeCount} AX nodes) is missing structural '
-              'role(s): ${a11y.missingStructuralRoles.join(', ')}.',
+              '${a11y.axNonIgnoredNodeCount} AX nodes) has no heading role.',
           remediation:
-              'Mark section headers with Semantics(header: true) / '
-              'headingLevel and expose semantic list/table roles.',
+              'Mark the primary page or section title with '
+              'Semantics(header: true) or headingLevel.',
         ),
       );
     }
+
+    _addUnlabeledInteractiveFinding(a11y, findings);
+    _addSmallHitTargetFinding(a11y, findings);
 
     if (a11y.hasRootWrappingMenubar) {
       findings.add(
@@ -1780,6 +2040,73 @@ class CdpProbe {
         ),
       );
     }
+  }
+
+  static void _addUnlabeledInteractiveFinding(
+    A11yProbeSummary a11y,
+    List<AuditFinding> findings,
+  ) {
+    if (a11y.unlabeledInteractiveCount <= 0) return;
+    final controls = a11y.unlabeledInteractiveControls;
+    final sample = controls
+        .take(4)
+        .map((UnlabeledInteractiveControl c) => c.displayLabel)
+        .join(', ');
+    final extra = a11y.unlabeledInteractiveCount > 4
+        ? ', and ${a11y.unlabeledInteractiveCount - 4} more'
+        : '';
+    final hasWrappedTooltip = controls.any(
+      (UnlabeledInteractiveControl c) => c.ancestorLabel != null,
+    );
+    findings.add(
+      AuditFinding(
+        id: 'PR-A11Y-10',
+        severity: FindingSeverity.warn,
+        owner: FindingOwner.app,
+        category: 'a11y',
+        title: 'Unlabeled focusable interactive control(s) (WCAG 4.1.2)',
+        detail:
+            'Found ${a11y.unlabeledInteractiveCount} focusable interactive '
+            'AXNode(s) with an empty accessible name: $sample$extra.',
+        remediation: hasWrappedTooltip
+            ? 'Pass tooltip: directly on IconButton (or use '
+                  'Semantics(label: ..., button: true)) instead of wrapping an '
+                  'unlabeled button inside an outer Tooltip widget.'
+            : 'Provide an explicit accessible name via IconButton.tooltip, '
+                  'Semantics(label: ...), or visible button text.',
+      ),
+    );
+  }
+
+  static void _addSmallHitTargetFinding(
+    A11yProbeSummary a11y,
+    List<AuditFinding> findings,
+  ) {
+    if (a11y.smallHitTargetCount <= 0) return;
+    final targets = a11y.smallHitTargets;
+    final sample = targets
+        .take(4)
+        .map((SmallHitTarget t) => t.displayLabel)
+        .join(', ');
+    final extra = a11y.smallHitTargetCount > 4
+        ? ', and ${a11y.smallHitTargetCount - 4} more'
+        : '';
+    findings.add(
+      AuditFinding(
+        id: 'PR-A11Y-11',
+        severity: FindingSeverity.warn,
+        owner: FindingOwner.app,
+        category: 'a11y',
+        title: 'Focusable target(s) smaller than 24x24px (WCAG 2.5.8)',
+        detail:
+            'Found ${a11y.smallHitTargetCount} focusable control(s) below '
+            '24x24px minimum target size: $sample$extra.',
+        remediation:
+            'Increase padding or minimumSize (MaterialTapTargetSize / '
+            'ConstrainedBox) so interactive controls meet at least 24x24 CSS '
+            'pixels.',
+      ),
+    );
   }
 
   static void _addImeAndKeyboardFindings(
@@ -1920,16 +2247,25 @@ class CdpProbe {
                 '${s.displayLabel} (${s.contrastRatio!.toStringAsFixed(2)}:1)',
           )
           .join(', ');
+      final extra = otherLow.length > 4
+          ? ', and ${otherLow.length - 4} more'
+          : '';
+      final hasImperceptible = otherLow.any(
+        (FocusContrastSample s) => s.contrastRatio! < 1.06,
+      );
       findings.add(
         AuditFinding(
           id: 'PR-A11Y-08',
           severity: FindingSeverity.warn,
           owner: FindingOwner.app,
           category: 'a11y',
-          title: 'Low or missing keyboard focus indicator contrast (< 3.0:1)',
+          title: hasImperceptible
+              ? 'Missing or imperceptible keyboard focus indicator '
+                    '(WCAG 2.4.7 / 1.4.11)'
+              : 'Low keyboard focus indicator contrast (< 3.0:1, WCAG 1.4.11)',
           detail:
-              '${otherLow.length} control(s) failed WCAG 1.4.11 focus '
-              'contrast: $examples.',
+              '${otherLow.length} control(s) failed keyboard focus visibility '
+              '/ contrast: $examples$extra.',
           remediation:
               'Render a high-contrast (>= 3.0:1) visual focus indicator for '
               'keyboard focus states.',
@@ -1956,6 +2292,18 @@ class CdpProbe {
   /// Returns `true` if [renderer] indicates a headless software WebGL engine.
   static bool isSoftwareWebglRenderer(String? renderer) =>
       renderer != null && _softwareRendererPattern.hasMatch(renderer);
+
+  /// Finds focusable, non-disabled interactive Chrome AXNodes missing an
+  /// accessible name, annotating tooltip-style wrapper ancestors when present.
+  static List<UnlabeledInteractiveControl> findUnlabeledInteractiveControls(
+    List<Map<String, Object?>> axNodes,
+  ) => _extractUnlabeledInteractiveControls(axNodes);
+
+  /// Ranks the largest non-cached cold-boot network transfers by wire bytes.
+  static List<TopColdAsset> extractTopColdAssets(
+    List<CdpNetworkRecord> requests,
+    int totalWireBytes,
+  ) => _extractTopColdAssets(requests, totalWireBytes);
 
   /// Returns `true` when [label] repeats the same phrase back-to-back
   /// (e.g. `"Bold (Ctrl+B) Bold (Ctrl+B)"`).
@@ -2133,6 +2481,7 @@ class CdpProbe {
 class _ColdPassResult {
   const _ColdPassResult({
     required this.finalUrl,
+    this.landingServerHeader,
     required this.flutterReady,
     required this.detectedIframeUrl,
     required this.detectedIframeUrls,
@@ -2145,6 +2494,7 @@ class _ColdPassResult {
     required this.followIframeUri,
     required this.detectedIframeUrls,
   }) : finalUrl = '',
+       landingServerHeader = null,
        flutterReady = false,
        detectedIframeUrl = null,
        runtime = const RuntimeFingerprint(
@@ -2163,6 +2513,7 @@ class _ColdPassResult {
 
   final Uri? followIframeUri;
   final String finalUrl;
+  final String? landingServerHeader;
   final bool flutterReady;
   final String? detectedIframeUrl;
   final List<String> detectedIframeUrls;
@@ -2285,12 +2636,14 @@ ColdBootMetrics _buildColdBootMetrics({
       .where((CdpNetworkRecord r) => r.failure != null)
       .length;
   final jsHeap = perfMetrics['JSHeapUsedSize']?.round();
+  final totalWire = _sumNetworkWireBytes(session.requests);
 
   return ColdBootMetrics(
-    wireBytes: _sumNetworkWireBytes(session.requests),
+    wireBytes: totalWire,
     requestCount: session.requests.length,
     failedRequestCount: failedCount,
     duplicateAssetUrls: CdpProbe.findDuplicateAssetUrls(session.requests),
+    topAssets: _extractTopColdAssets(session.requests, totalWire),
     flutterViewMountMs: _asIntOrNull(rawFp['flutterViewMountMs']),
     canvasMountMs: _asIntOrNull(rawFp['canvasMountMs']),
     firstPostBootRafMs: _asIntOrNull(rawFp['firstPostBootRafMs']),
@@ -2304,10 +2657,92 @@ ColdBootMetrics _buildColdBootMetrics({
   );
 }
 
+List<TopColdAsset> _extractTopColdAssets(
+  List<CdpNetworkRecord> requests,
+  int totalWireBytes,
+) {
+  final ranked =
+      requests
+          .where(
+            (CdpNetworkRecord r) => !r.isFromCache && r.encodedDataLength > 0,
+          )
+          .toList()
+        ..sort(
+          (CdpNetworkRecord a, CdpNetworkRecord b) =>
+              b.encodedDataLength.compareTo(a.encodedDataLength),
+        );
+  return ranked.take(8).map((CdpNetworkRecord r) {
+    final pct = totalWireBytes > 0
+        ? ((r.encodedDataLength / totalWireBytes) * 1000).round() / 10.0
+        : null;
+    return TopColdAsset(
+      url: r.url,
+      path: r.path,
+      wireBytes: r.encodedDataLength,
+      category: _classifyColdAssetCategory(r),
+      mimeType: r.mimeType,
+      percentOfColdBoot: pct,
+    );
+  }).toList();
+}
+
+String _classifyColdAssetCategory(CdpNetworkRecord r) {
+  final path = r.path.toLowerCase();
+  final fileName = path.split('/').last;
+  final mime = (r.mimeType ?? '').toLowerCase();
+  if (_isEngineRuntimeAsset(path, fileName)) return 'engine';
+  if (_isAppCodeAsset(fileName, mime)) return 'app_code';
+  if (mime.startsWith('image/') || _imageUrlPattern.hasMatch(r.url)) {
+    return 'image';
+  }
+  if (mime.contains('font') || _fontUrlPattern.hasMatch(r.url)) return 'font';
+  if (mime.contains('javascript') || _scriptUrlPattern.hasMatch(r.url)) {
+    return 'script';
+  }
+  return 'other';
+}
+
+bool _isEngineRuntimeAsset(String lowerPath, String fileName) {
+  const engineFiles = <String>{
+    'skwasm.wasm',
+    'skwasm.js',
+    'skwasm_heavy.wasm',
+    'skwasm_heavy.js',
+    'canvaskit.wasm',
+    'canvaskit.js',
+  };
+  if (engineFiles.contains(fileName)) return true;
+  return lowerPath.contains('/canvaskit/') ||
+      lowerPath.contains('/flutter-canvaskit/');
+}
+
+bool _isAppCodeAsset(String fileName, String lowerMime) =>
+    fileName.startsWith('main.dart') ||
+    fileName == 'flutter_bootstrap.js' ||
+    fileName == 'flutter.js' ||
+    fileName.endsWith('.wasm') ||
+    lowerMime == 'application/wasm';
+
+String? _extractLandingServerHeader(
+  List<CdpNetworkRecord> requests,
+  Uri effectiveUri,
+) {
+  for (final r in requests) {
+    if (r.serverHeader == null) continue;
+    final recUri = Uri.tryParse(r.url);
+    if (recUri != null &&
+        recUri.host.toLowerCase() == effectiveUri.host.toLowerCase()) {
+      return r.serverHeader;
+    }
+  }
+  return null;
+}
+
 WarmReloadMetrics _buildWarmReloadMetrics({
   required int coldWireBytes,
   required List<CdpNetworkRecord> requests,
   required Map<Object?, Object?> rawFp,
+  Uri? targetUri,
 }) {
   var fromDisk = 0;
   var fromMemory = 0;
@@ -2329,6 +2764,8 @@ WarmReloadMetrics _buildWarmReloadMetrics({
     }
   }
 
+  final entrypointCache = _detectEntrypointDiskCacheMaxAge(requests, targetUri);
+
   return WarmReloadMetrics(
     coldWireBytes: coldWireBytes,
     warmWireBytes: _sumNetworkWireBytes(requests),
@@ -2338,10 +2775,42 @@ WarmReloadMetrics _buildWarmReloadMetrics({
     fromServiceWorkerCount: fromSw,
     revalidated304Count: reval304,
     uncachedNetworkCount: uncached,
+    entrypointDiskCachedWithMaxAge: entrypointCache.cachedWithMaxAge,
+    entrypointCacheControl: entrypointCache.cacheControl,
     flutterViewMountMs: _asIntOrNull(rawFp['flutterViewMountMs']),
     canvasMountMs: _asIntOrNull(rawFp['canvasMountMs']),
     firstPostBootRafMs: _asIntOrNull(rawFp['firstPostBootRafMs']),
   );
+}
+
+({bool cachedWithMaxAge, String? cacheControl})
+_detectEntrypointDiskCacheMaxAge(
+  List<CdpNetworkRecord> requests,
+  Uri? targetUri,
+) {
+  for (final r in requests) {
+    if (!r.fromDiskCache || r.cacheControl == null) continue;
+    if (!_isEntrypointRequest(r, targetUri)) continue;
+    final directives = CacheDirectives.parse(r.cacheControl);
+    if (!directives.noCache && (directives.maxAge ?? 0) > 0) {
+      return (cachedWithMaxAge: true, cacheControl: r.cacheControl);
+    }
+  }
+  return (cachedWithMaxAge: false, cacheControl: null);
+}
+
+bool _isEntrypointRequest(CdpNetworkRecord r, Uri? targetUri) {
+  if (targetUri != null) {
+    final recHost = Uri.tryParse(r.url)?.host.toLowerCase();
+    if (recHost != targetUri.host.toLowerCase()) return false;
+  }
+  final lowerPath = r.path.toLowerCase();
+  if (lowerPath.endsWith('/flutter_bootstrap.js') ||
+      lowerPath.endsWith('/index.html') ||
+      lowerPath.endsWith('/')) {
+    return true;
+  }
+  return targetUri != null && r.path == targetUri.path;
 }
 
 int _sumNetworkWireBytes(List<CdpNetworkRecord> requests) {
@@ -2380,6 +2849,8 @@ A11yProbeSummary _assembleA11ySummary({
   final stuttered = CdpProbe.dedupeStutteredLabels(allLabels);
 
   final unlabeled = _extractUnlabeledInputs(dom['unlabeledInputs']);
+  final unlabeledInteractive = _extractUnlabeledInteractiveControls(axNodes);
+  final smallTargets = _extractSmallHitTargets(dom['smallTargets']);
   final offscreenIme = _extractOffscreenImeInputs(dom['textEditingInputs']);
 
   return A11yProbeSummary(
@@ -2394,6 +2865,10 @@ A11yProbeSummary _assembleA11ySummary({
     stutteredLabels: stuttered,
     unlabeledInputCount: unlabeled.length,
     unlabeledInputs: unlabeled,
+    unlabeledInteractiveCount: unlabeledInteractive.length,
+    unlabeledInteractiveControls: unlabeledInteractive,
+    smallHitTargetCount: smallTargets.length,
+    smallHitTargets: smallTargets,
     hasRootWrappingMenubar: dom['hasRootWrappingMenubar'] == true,
     offscreenImeInputs: offscreenIme,
     focusableCount: _asIntOrNull(dom['focusableCount']) ?? 0,
@@ -2404,6 +2879,119 @@ A11yProbeSummary _assembleA11ySummary({
     silentReparentBlurs: silentBlurs,
     focusContrastSamples: focusSamples,
   );
+}
+
+List<UnlabeledInteractiveControl> _extractUnlabeledInteractiveControls(
+  List<Map<String, Object?>> axNodes,
+) {
+  final indexed = _indexAxNodes(axNodes);
+  final out = <UnlabeledInteractiveControl>[];
+  for (final node in axNodes) {
+    final role = _unlabeledFocusableInteractiveRole(node);
+    if (role == null) continue;
+    final nodeId = _asNonEmptyString(node['nodeId']) ?? '';
+    final ancestorLabel = _findWrapperAncestorLabel(
+      nodeId,
+      indexed.byId,
+      indexed.parentById,
+    );
+    out.add(
+      UnlabeledInteractiveControl(
+        role: role,
+        nodeId: nodeId,
+        ancestorLabel: ancestorLabel,
+      ),
+    );
+  }
+  return out;
+}
+
+({Map<String, Map<String, Object?>> byId, Map<String, String> parentById})
+_indexAxNodes(List<Map<String, Object?>> axNodes) {
+  final byId = <String, Map<String, Object?>>{};
+  final parentById = <String, String>{};
+  for (final node in axNodes) {
+    final id = _asNonEmptyString(node['nodeId']);
+    if (id == null) continue;
+    byId[id] = node;
+    final parentId = _asNonEmptyString(node['parentId']);
+    if (parentId != null) parentById[id] = parentId;
+    final children = node['childIds'];
+    if (children is List<Object?>) {
+      for (final child in children) {
+        final childId = _asNonEmptyString(child);
+        if (childId != null) parentById.putIfAbsent(childId, () => id);
+      }
+    }
+  }
+  return (byId: byId, parentById: parentById);
+}
+
+String? _unlabeledFocusableInteractiveRole(Map<String, Object?> node) {
+  if (node['ignored'] == true) return null;
+  final role = _extractAxValue(node['role'])?.toLowerCase();
+  if (role == null || !_interactiveAxRoles.contains(role)) return null;
+  if (!_isAxPropertyTrue(node, 'focusable')) return null;
+  if (_isAxPropertyTrue(node, 'disabled') ||
+      _isAxPropertyTrue(node, 'hidden')) {
+    return null;
+  }
+  final name = _extractAxValue(node['name']);
+  return name == null ? role : null;
+}
+
+bool _isAxPropertyTrue(Map<String, Object?> node, String propertyName) {
+  final props = node['properties'];
+  if (props is! List<Object?>) return false;
+  for (final item in props.whereType<Map<Object?, Object?>>()) {
+    if (item['name'] != propertyName) continue;
+    final valueMap = item['value'];
+    if (valueMap is Map<Object?, Object?>) {
+      return valueMap['value'] == true;
+    }
+  }
+  return false;
+}
+
+String? _findWrapperAncestorLabel(
+  String nodeId,
+  Map<String, Map<String, Object?>> byId,
+  Map<String, String> parentById,
+) {
+  var currentId = nodeId;
+  for (var depth = 0; depth < 2; depth++) {
+    final parentId = parentById[currentId];
+    if (parentId == null) return null;
+    final parent = byId[parentId];
+    if (parent == null) return null;
+    final role = _extractAxValue(parent['role'])?.toLowerCase() ?? '';
+    if (!_wrapperAxRoles.contains(role)) return null;
+    final label = _extractAxValue(parent['name']);
+    if (label != null) return label;
+    currentId = parentId;
+  }
+  return null;
+}
+
+List<SmallHitTarget> _extractSmallHitTargets(Object? raw) {
+  if (raw is! List<Object?>) return const <SmallHitTarget>[];
+  final out = <SmallHitTarget>[];
+  for (final item in raw.whereType<Map<Object?, Object?>>()) {
+    final w = _asIntOrNull(item['width']) ?? 0;
+    final h = _asIntOrNull(item['height']) ?? 0;
+    if (w < 4 || h < 4 || (w >= 24 && h >= 24)) continue;
+    out.add(
+      SmallHitTarget(
+        tag: _asNonEmptyString(item['tag']) ?? 'element',
+        id: _asNonEmptyString(item['id']) ?? '',
+        role: _asNonEmptyString(item['role']) ?? '',
+        ariaLabel: _asNonEmptyString(item['ariaLabel']) ?? '',
+        width: w,
+        height: h,
+      ),
+    );
+  }
+  return out;
 }
 
 ({int nonIgnoredCount, Set<String> roles, Set<String> names})
