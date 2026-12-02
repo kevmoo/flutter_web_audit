@@ -757,15 +757,20 @@ class ProbeReport {
     'summary': _buildSummary(),
   };
 
-  Map<String, int> _buildSummary() => <String, int>{
-    'total_findings': findings.length,
-    'fail': _countSeverity(FindingSeverity.fail),
-    'warn': _countSeverity(FindingSeverity.warn),
-    'info': _countSeverity(FindingSeverity.info),
-    'ok': _countSeverity(FindingSeverity.ok),
-    'app_findings': _countActionableByOwner(FindingOwner.app),
-    'platform_findings': _countActionableByOwner(FindingOwner.platform),
-  };
+  Map<String, int> _buildSummary() {
+    final app = _countActionableByOwner(FindingOwner.app);
+    final platform = _countActionableByOwner(FindingOwner.platform);
+    return <String, int>{
+      'total_findings': findings.length,
+      'actionable_findings': app + platform,
+      'fail': _countSeverity(FindingSeverity.fail),
+      'warn': _countSeverity(FindingSeverity.warn),
+      'info': _countSeverity(FindingSeverity.info),
+      'ok': _countSeverity(FindingSeverity.ok),
+      'app_findings': app,
+      'platform_findings': platform,
+    };
+  }
 
   int _countSeverity(FindingSeverity severity) =>
       findings.where((AuditFinding f) => f.severity == severity).length;

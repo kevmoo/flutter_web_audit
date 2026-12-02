@@ -53,19 +53,23 @@ class AuditReport {
     };
   }
 
-  static Map<String, int> _buildSummary(List<AuditFinding> allFindings) =>
-      <String, int>{
-        'total_findings': allFindings.length,
-        'fail': _countSeverity(allFindings, FindingSeverity.fail),
-        'warn': _countSeverity(allFindings, FindingSeverity.warn),
-        'info': _countSeverity(allFindings, FindingSeverity.info),
-        'ok': _countSeverity(allFindings, FindingSeverity.ok),
-        'app_findings': _countActionableByOwner(allFindings, FindingOwner.app),
-        'platform_findings': _countActionableByOwner(
-          allFindings,
-          FindingOwner.platform,
-        ),
-      };
+  static Map<String, int> _buildSummary(List<AuditFinding> allFindings) {
+    final app = _countActionableByOwner(allFindings, FindingOwner.app);
+    final platform = _countActionableByOwner(
+      allFindings,
+      FindingOwner.platform,
+    );
+    return <String, int>{
+      'total_findings': allFindings.length,
+      'actionable_findings': app + platform,
+      'fail': _countSeverity(allFindings, FindingSeverity.fail),
+      'warn': _countSeverity(allFindings, FindingSeverity.warn),
+      'info': _countSeverity(allFindings, FindingSeverity.info),
+      'ok': _countSeverity(allFindings, FindingSeverity.ok),
+      'app_findings': app,
+      'platform_findings': platform,
+    };
+  }
 
   static int _countSeverity(
     List<AuditFinding> allFindings,

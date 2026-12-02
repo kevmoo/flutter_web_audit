@@ -424,7 +424,12 @@ _flutter.buildConfig = {
       expect(byId['A11Y-HTML-02']?.single.owner, FindingOwner.app);
       expect(byId['NET-01']?.single.owner, FindingOwner.app);
       expect(byId['META-01']?.single.owner, FindingOwner.app);
-      expect(byId['SM-01']?.length, 2);
+      expect(byId['SM-01']?.length, 1);
+      expect(byId['SM-01']?.single.title, contains('2 files'));
+      expect(byId['SM-01']?.single.detail, contains('main.dart.wasm.map'));
+      expect(byId['SM-01']?.single.detail, contains('flutter.js.map'));
+      expect(byId['CH-01']?.single.remediation, contains('10-minute'));
+      expect(byId['SZ-03']?.single.remediation, contains('Brotli'));
       expect(
         report.sourceMaps.any(
           (SourceMapProbe s) =>
@@ -443,6 +448,11 @@ _flutter.buildConfig = {
 
       final jsonSummary = report.toJson()['summary']! as Map<String, Object?>;
       expect(jsonSummary['total_findings'], report.findings.length);
+      expect(
+        jsonSummary['actionable_findings'],
+        (jsonSummary['app_findings']! as int) +
+            (jsonSummary['platform_findings']! as int),
+      );
     });
 
     test('keeps GitHub Pages HTTP 404 failures as app fails and handles HTML '

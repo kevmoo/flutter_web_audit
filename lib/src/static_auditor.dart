@@ -159,6 +159,7 @@ class StaticAuditor {
       wasmResp: wasmResp,
       mjsResp: mjsResp,
       jsResp: jsResp,
+      detectedPlatform: checkReport.detectedPlatform,
       findings: findings,
     );
 
@@ -371,7 +372,9 @@ class StaticAuditor {
     required List<AuditFinding> findings,
   }) {
     if (!usesContentHash) {
-      findings.add(_buildUnhashedAdvisory());
+      findings.add(
+        _buildUnhashedAdvisory(detectedPlatform: checkReport.detectedPlatform),
+      );
     }
     final compressedPaths = _compressedArtifactPaths(payloadSizes);
     final collected = _collectCacheFindings(
@@ -401,18 +404,27 @@ class StaticAuditor {
     }
   }
 
-  AuditFinding _buildUnhashedAdvisory() => AuditFinding(
-    id: 'CH-01',
-    severity: strictContentHash ? FindingSeverity.fail : FindingSeverity.info,
-    owner: FindingOwner.app,
-    category: 'caching',
-    title: 'Build does not use --web-content-hash',
-    detail:
-        'Entrypoints use unhashed filenames without precache_manifest.json.',
-    remediation:
-        'Build with "flutter build web --wasm --web-content-hash" for '
-        'immutable 1-year asset caching.',
-  );
+  AuditFinding _buildUnhashedAdvisory({
+    HostPlatform detectedPlatform = HostPlatform.generic,
+  }) {
+    final isGitHubPages = detectedPlatform == HostPlatform.githubPages;
+    return AuditFinding(
+      id: 'CH-01',
+      severity: strictContentHash ? FindingSeverity.fail : FindingSeverity.info,
+      owner: FindingOwner.app,
+      category: 'caching',
+      title: 'Build does not use --web-content-hash',
+      detail:
+          'Entrypoints use unhashed filenames without precache_manifest.json.',
+      remediation: isGitHubPages
+          ? 'Build with "flutter build web --wasm --web-content-hash" to '
+                'prevent cross-file version skew during GitHub Pages\' '
+                '10-minute cache window (migrate hosting for 1-year immutable '
+                'caching).'
+          : 'Build with "flutter build web --wasm --web-content-hash" for '
+                'immutable 1-year asset caching.',
+    );
+  }
 
   static Set<String> _compressedArtifactPaths(
     List<PayloadSizeEntry> payloadSizes,
@@ -767,6 +779,7 @@ class StaticAuditor {
     required FetchedResponse? wasmResp,
     required FetchedResponse? mjsResp,
     required FetchedResponse? jsResp,
+    required HostPlatform detectedPlatform,
     required List<AuditFinding> findings,
   }) async {
     final entries = <PayloadSizeEntry>[];
@@ -817,6 +830,7 @@ class StaticAuditor {
     _recordUnusedLocalCanvasKitFinding(
       localRuntimes: localRuntimes,
       config: parsed.summary,
+      detectedPlatform: detectedPlatform,
       findings: findings,
     );
 
@@ -826,6 +840,7 @@ class StaticAuditor {
   static void _recordUnusedLocalCanvasKitFinding({
     required List<PayloadSizeEntry> localRuntimes,
     required BuildConfigSummary config,
+    required HostPlatform detectedPlatform,
     required List<AuditFinding> findings,
   }) {
     if (localRuntimes.isEmpty || !config.usesGstaticCanvasKitCdn) return;
@@ -834,6 +849,9 @@ class StaticAuditor {
     for (final entry in localRuntimes) {
       totalDecoded += entry.decodedBytes ?? 0;
     }
+    final isGzipOnlyHost =
+        detectedPlatform == HostPlatform.githubPages ||
+        localRuntimes.every((PayloadSizeEntry e) => e.brotliWireBytes == null);
     findings.add(
       AuditFinding(
         id: 'SZ-03',
@@ -843,11 +861,15 @@ class StaticAuditor {
         title:
             'Unused local canvaskit/ artifacts deployed alongside CDN runtime',
         detail:
-            'Local $paths exist on the origin, but useLocalCanvasKit is not '
-            'enabled so Flutter loads CanvasKit/Skwasm from gstatic.com.',
-        remediation:
-            'Remove unused local canvaskit/ files from the deployed bundle, '
-            'or set useLocalCanvasKit: true to self-host.',
+            'Local $paths ($totalDecoded bytes decoded on origin) exist '
+            'unused because useLocalCanvasKit is not enabled and Flutter '
+            'loads CanvasKit/Skwasm from gstatic.com.',
+        remediation: isGzipOnlyHost
+            ? 'Remove unused local canvaskit/ files from the deployed bundle '
+                  '(gstatic.com already serves smaller Brotli-compressed '
+                  'engine binaries).'
+            : 'Remove unused local canvaskit/ files from the deployed bundle, '
+                  'or set useLocalCanvasKit: true to self-host.',
         impactBytes: totalDecoded > 0 ? totalDecoded : null,
       ),
     );
@@ -1356,6 +1378,7 @@ class StaticAuditor {
     );
 
     final probes = <SourceMapProbe>[];
+    final reachableProbes = <SourceMapProbe>[];
     final seenResolved = <String>{};
     for (final (artifactPath, rawUrl) in candidates) {
       if (rawUrl.startsWith('data:')) continue;
@@ -1369,9 +1392,10 @@ class StaticAuditor {
       final probe = await _headSourceMap(artifactPath, rawUrl, resolvedUri);
       probes.add(probe);
       if (probe.reachable) {
-        _recordReachableSourceMapFinding(probe, findings);
+        reachableProbes.add(probe);
       }
     }
+    _recordReachableSourceMapFindings(reachableProbes, findings);
     return probes;
   }
 
@@ -1387,32 +1411,67 @@ class StaticAuditor {
     }
   }
 
-  static void _recordReachableSourceMapFinding(
-    SourceMapProbe probe,
+  static void _recordReachableSourceMapFindings(
+    List<SourceMapProbe> reachable,
     List<AuditFinding> findings,
   ) {
-    final sizeNote = probe.contentLengthBytes != null
-        ? ' (${probe.contentLengthBytes} bytes)'
-        : '';
-    final leakNote = probe.leaksLocalPaths
-        ? ' Leaks local workstation paths (${probe.leakedPathPrefix}...).'
-        : '';
+    if (reachable.isEmpty) return;
+    if (reachable.length == 1) {
+      final probe = reachable.single;
+      final sizeNote = probe.contentLengthBytes != null
+          ? ' (${probe.contentLengthBytes} bytes)'
+          : '';
+      final leakNote = probe.leaksLocalPaths
+          ? ' Leaks local workstation paths (${probe.leakedPathPrefix}...).'
+          : '';
+      findings.add(
+        AuditFinding(
+          id: 'SM-01',
+          severity: FindingSeverity.warn,
+          owner: FindingOwner.app,
+          category: 'sourcemaps',
+          title: 'Publicly reachable source map for ${probe.artifactPath}',
+          detail:
+              'HEAD ${probe.resolvedUrl} returned HTTP '
+              '${probe.statusCode}$sizeNote.$leakNote',
+          remediation:
+              'Remove .map files from public hosting or restrict access to '
+              'internal symbolication tooling.',
+          impactBytes: probe.contentLengthBytes,
+        ),
+      );
+      return;
+    }
+
+    var totalBytes = 0;
+    for (final p in reachable) {
+      totalBytes += p.contentLengthBytes ?? 0;
+    }
+    final summary = reachable.map(_formatSourceMapItem).join(', ');
     findings.add(
       AuditFinding(
         id: 'SM-01',
         severity: FindingSeverity.warn,
         owner: FindingOwner.app,
         category: 'sourcemaps',
-        title: 'Publicly reachable source map for ${probe.artifactPath}',
-        detail:
-            'HEAD ${probe.resolvedUrl} returned HTTP '
-            '${probe.statusCode}$sizeNote.$leakNote',
+        title: 'Publicly reachable source maps (${reachable.length} files)',
+        detail: 'Public HTTP 200 source maps: $summary.',
         remediation:
             'Remove .map files from public hosting or restrict access to '
             'internal symbolication tooling.',
-        impactBytes: probe.contentLengthBytes,
+        impactBytes: totalBytes > 0 ? totalBytes : null,
       ),
     );
+  }
+
+  static String _formatSourceMapItem(SourceMapProbe probe) {
+    final size = probe.contentLengthBytes != null
+        ? ' (${probe.contentLengthBytes} bytes)'
+        : '';
+    final leak = probe.leaksLocalPaths
+        ? ' [leaks ${probe.leakedPathPrefix}...]'
+        : '';
+    return '${probe.sourceMappingUrl}$size$leak';
   }
 
   static void _addJsSourceMapCandidate(
