@@ -12,18 +12,16 @@ import 'wrapper_detector.dart';
 /// Tier 0 pure-HTTP static auditor for deployed Flutter web applications.
 class StaticAuditor {
   StaticAuditor({
-    HttpFetcher? fetcher,
     this.requireWasm = true,
     this.strictContentHash = false,
     this.allowPrivateIps = false,
     this.timeout = const Duration(seconds: 15),
-  }) : _fetcher =
-           fetcher ??
-           HttpFetcher(allowPrivateIps: allowPrivateIps, timeout: timeout),
-       _ownsFetcher = fetcher == null;
+  }) : _fetcher = HttpFetcher(
+         allowPrivateIps: allowPrivateIps,
+         timeout: timeout,
+       );
 
   final HttpFetcher _fetcher;
-  final bool _ownsFetcher;
   final bool requireWasm;
   final bool strictContentHash;
   final bool allowPrivateIps;
@@ -69,9 +67,7 @@ class StaticAuditor {
   );
 
   void close() {
-    if (_ownsFetcher) {
-      _fetcher.close();
-    }
+    _fetcher.close();
   }
 
   /// Audits [rawUrl] using pure HTTP probes, Wasm binary inspection, and

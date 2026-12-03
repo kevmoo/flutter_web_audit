@@ -43,8 +43,6 @@ String? _lookupHeader(Map<String, String> headers, String lowerName) {
   return null;
 }
 
-typedef Finding = CheckFinding;
-
 class CheckFinding {
   const CheckFinding({
     required this.ruleId,

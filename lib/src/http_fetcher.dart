@@ -300,7 +300,7 @@ class HttpFetcher {
   /// Returns an `http.Client` backed by this fetcher, optionally sharing
   /// [cache] for unconditional `GET` responses.
   http.Client asHttpClient({Map<Uri, FetchedResponse>? cache}) =>
-      FetcherHttpClient(this, cache: cache);
+      _FetcherHttpClient(this, cache: cache);
 
   Future<
     ({
@@ -756,8 +756,8 @@ class _PrefixBytesSink implements Sink<List<int>> {
 
 /// Adapts [HttpFetcher] to `package:http` [http.BaseClient] so `UrlChecker`
 /// inherits SSRF protection, timeouts, byte caps, and optional GET caching.
-class FetcherHttpClient extends http.BaseClient {
-  FetcherHttpClient(this._fetcher, {this.cache});
+class _FetcherHttpClient extends http.BaseClient {
+  _FetcherHttpClient(this._fetcher, {this.cache});
 
   final HttpFetcher _fetcher;
   final Map<Uri, FetchedResponse>? cache;

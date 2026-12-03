@@ -7,7 +7,7 @@ final RegExp _viewportPattern = RegExp(r'^(\d+)[xX](\d+)$');
 typedef ViewportSize = ({int width, int height});
 
 /// Resolves the target URL string from `--url` or the first positional arg.
-String? extractTargetUrlArg(ArgResults results) {
+String? _extractTargetUrlArg(ArgResults results) {
   final optionUrl = results['url'] as String?;
   final raw = (optionUrl != null && optionUrl.trim().isNotEmpty)
       ? optionUrl
@@ -18,14 +18,14 @@ String? extractTargetUrlArg(ArgResults results) {
 }
 
 /// Parses and validates an absolute URL with a scheme and non-empty host.
-Uri? parseHttpLikeUri(String rawUrl) {
+Uri? _parseHttpLikeUri(String rawUrl) {
   final uri = Uri.tryParse(rawUrl);
   if (uri == null || !uri.hasScheme || uri.host.isEmpty) return null;
   return uri;
 }
 
 /// Parses `--viewport <width>x<height>` into positive pixel dimensions.
-ViewportSize? parseViewportOption(String raw) {
+ViewportSize? _parseViewportOption(String raw) {
   final match = _viewportPattern.firstMatch(raw.trim());
   if (match == null) return null;
   final width = int.tryParse(match.group(1)!);
@@ -37,7 +37,7 @@ ViewportSize? parseViewportOption(String raw) {
 }
 
 /// Parses a positive integer CLI option (such as `--timeout`).
-int? parsePositiveIntOption(String raw) {
+int? _parsePositiveIntOption(String raw) {
   final value = int.tryParse(raw.trim());
   if (value == null || value <= 0) return null;
   return value;
@@ -96,13 +96,13 @@ void addTier1ProbeOptions(ArgParser parser) {
 /// Resolves and validates the target URL for [command], throwing a
 /// [UsageException] (exit code 64) when missing or malformed.
 Uri resolveTargetUriOrThrow(Command<void> command) {
-  final rawUrl = extractTargetUrlArg(command.argResults!);
+  final rawUrl = _extractTargetUrlArg(command.argResults!);
   if (rawUrl == null) {
     command.usageException(
       'Please specify a target URL via --url or positional argument.',
     );
   }
-  final parsed = parseHttpLikeUri(rawUrl);
+  final parsed = _parseHttpLikeUri(rawUrl);
   if (parsed == null) {
     command.usageException('Invalid target URL: "$rawUrl"');
   }
@@ -113,7 +113,7 @@ Uri resolveTargetUriOrThrow(Command<void> command) {
 /// syntax or non-positive dimensions.
 ViewportSize parseViewportOrThrow(Command<void> command) {
   final raw = command.argResults!['viewport']! as String;
-  final viewport = parseViewportOption(raw);
+  final viewport = _parseViewportOption(raw);
   if (viewport == null) {
     command.usageException(
       '--viewport must be formatted as <width>x<height> with positive '
@@ -127,7 +127,7 @@ ViewportSize parseViewportOrThrow(Command<void> command) {
 /// non-positive integers.
 int parseTimeoutSecondsOrThrow(Command<void> command) {
   final raw = command.argResults!['timeout']! as String;
-  final seconds = parsePositiveIntOption(raw);
+  final seconds = _parsePositiveIntOption(raw);
   if (seconds == null) {
     command.usageException(
       '--timeout must be a positive integer (got "$raw").',
