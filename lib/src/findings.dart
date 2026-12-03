@@ -81,6 +81,7 @@ class BuildConfigSummary {
     required this.hasDart2Wasm,
     required this.hasDart2Js,
     this.useLocalCanvasKit,
+    this.canvasKitBaseUrl,
     this.wasmHashesCount = 0,
     this.deferredWasmSplitDetected = false,
     this.deferredWasmHints = const <String>[],
@@ -94,11 +95,25 @@ class BuildConfigSummary {
   final bool hasDart2Wasm;
   final bool hasDart2Js;
   final bool? useLocalCanvasKit;
+  final String? canvasKitBaseUrl;
   final int wasmHashesCount;
   final bool deferredWasmSplitDetected;
   final List<String> deferredWasmHints;
   final bool forceSingleThreadedSkwasm;
   final bool usesContentHash;
+
+  /// Whether Flutter's default `gstatic.com` CanvasKit/Skwasm CDN is expected
+  /// to serve engine runtimes at boot (no local `useLocalCanvasKit: true` and
+  /// no non-`gstatic.com` `canvasKitBaseUrl`).
+  bool get usesGstaticCanvasKitCdn {
+    if (useLocalCanvasKit == true) return false;
+    final customUrl = canvasKitBaseUrl;
+    if (customUrl != null) {
+      final host = Uri.tryParse(customUrl)?.host.toLowerCase() ?? '';
+      return host == 'gstatic.com' || host.endsWith('.gstatic.com');
+    }
+    return engineRevision != null;
+  }
 
   Map<String, Object?> toJson() => <String, Object?>{
     if (engineRevision != null) 'engine_revision': engineRevision,
@@ -107,6 +122,7 @@ class BuildConfigSummary {
     'has_dart2wasm': hasDart2Wasm,
     'has_dart2js': hasDart2Js,
     if (useLocalCanvasKit != null) 'use_local_canvaskit': useLocalCanvasKit,
+    if (canvasKitBaseUrl != null) 'canvaskit_base_url': canvasKitBaseUrl,
     if (wasmHashesCount > 0) 'wasm_hashes_count': wasmHashesCount,
     'deferred_wasm_split_detected': deferredWasmSplitDetected,
     if (deferredWasmHints.isNotEmpty)
@@ -145,7 +161,8 @@ class FontAuditSummary {
     required this.familyCount,
     required this.fontAssetCount,
     required this.probedFontCount,
-    required this.totalBrotliBytes,
+    required this.totalWireBytes,
+    this.wireEncoding = 'none',
     required this.embeddedTtfCount,
     required this.sampleAssets,
   });
@@ -154,16 +171,22 @@ class FontAuditSummary {
   final int familyCount;
   final int fontAssetCount;
   final int probedFontCount;
-  final int totalBrotliBytes;
+  final int totalWireBytes;
+  final String wireEncoding;
   final int embeddedTtfCount;
   final List<String> sampleAssets;
+
+  /// Brotli wire bytes when all probed fonts were served with `br`; otherwise
+  /// `0`. Prefer [totalWireBytes] and [wireEncoding].
+  int get totalBrotliBytes => wireEncoding == 'br' ? totalWireBytes : 0;
 
   Map<String, Object?> toJson() => <String, Object?>{
     'manifest_path': manifestPath,
     'family_count': familyCount,
     'font_asset_count': fontAssetCount,
     'probed_font_count': probedFontCount,
-    'total_brotli_bytes': totalBrotliBytes,
+    'total_wire_bytes': totalWireBytes,
+    'wire_encoding': wireEncoding,
     'embedded_ttf_count': embeddedTtfCount,
     if (sampleAssets.isNotEmpty) 'sample_assets': sampleAssets.take(6).toList(),
   };
@@ -178,6 +201,8 @@ class SourceMapProbe {
     required this.reachable,
     this.statusCode,
     this.contentLengthBytes,
+    this.leaksLocalPaths = false,
+    this.leakedPathPrefix,
   });
 
   final String artifactPath;
@@ -186,6 +211,8 @@ class SourceMapProbe {
   final bool reachable;
   final int? statusCode;
   final int? contentLengthBytes;
+  final bool leaksLocalPaths;
+  final String? leakedPathPrefix;
 
   Map<String, Object?> toJson() => <String, Object?>{
     'artifact_path': artifactPath,
@@ -194,6 +221,8 @@ class SourceMapProbe {
     'reachable': reachable,
     if (statusCode != null) 'status_code': statusCode,
     if (contentLengthBytes != null) 'content_length_bytes': contentLengthBytes,
+    if (leaksLocalPaths) 'leaks_local_paths': true,
+    if (leakedPathPrefix != null) 'leaked_path_prefix': leakedPathPrefix,
   };
 }
 
@@ -253,14 +282,20 @@ class StaticAuditReport {
     'summary': _buildSummary(),
   };
 
-  Map<String, int> _buildSummary() => <String, int>{
-    'fail': _countSeverity(FindingSeverity.fail),
-    'warn': _countSeverity(FindingSeverity.warn),
-    'info': _countSeverity(FindingSeverity.info),
-    'ok': _countSeverity(FindingSeverity.ok),
-    'app_findings': _countActionableByOwner(FindingOwner.app),
-    'platform_findings': _countActionableByOwner(FindingOwner.platform),
-  };
+  Map<String, int> _buildSummary() {
+    final app = _countActionableByOwner(FindingOwner.app);
+    final platform = _countActionableByOwner(FindingOwner.platform);
+    return <String, int>{
+      'total_findings': findings.length,
+      'actionable_findings': app + platform,
+      'fail': _countSeverity(FindingSeverity.fail),
+      'warn': _countSeverity(FindingSeverity.warn),
+      'info': _countSeverity(FindingSeverity.info),
+      'ok': _countSeverity(FindingSeverity.ok),
+      'app_findings': app,
+      'platform_findings': platform,
+    };
+  }
 
   int _countSeverity(FindingSeverity severity) =>
       findings.where((AuditFinding f) => f.severity == severity).length;

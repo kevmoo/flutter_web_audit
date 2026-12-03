@@ -12,7 +12,34 @@ enum Severity {
   static const Severity error = Severity.fail;
 }
 
-enum HostPlatform { auto, firebase, generic }
+enum HostPlatform { auto, firebase, githubPages, generic }
+
+/// Detects a known static hosting platform from HTTP response [headers] and an
+/// optional target [uri].
+HostPlatform detectHostPlatform(Map<String, String> headers, {Uri? uri}) {
+  final vary = (_lookupHeader(headers, 'vary') ?? '').toLowerCase();
+  if (vary.contains('x-fh-requested-host')) {
+    return HostPlatform.firebase;
+  }
+  final server = (_lookupHeader(headers, 'server') ?? '').trim().toLowerCase();
+  final hasGitHubHeader = _lookupHeader(headers, 'x-github-request-id') != null;
+  final host = uri?.host.toLowerCase() ?? '';
+  if (server == 'github.com' ||
+      hasGitHubHeader ||
+      host.endsWith('.github.io')) {
+    return HostPlatform.githubPages;
+  }
+  return HostPlatform.generic;
+}
+
+String? _lookupHeader(Map<String, String> headers, String lowerName) {
+  final direct = headers[lowerName];
+  if (direct != null) return direct;
+  for (final entry in headers.entries) {
+    if (entry.key.toLowerCase() == lowerName) return entry.value;
+  }
+  return null;
+}
 
 typedef Finding = CheckFinding;
 
@@ -356,11 +383,8 @@ class UrlChecker {
     Map<String, String> headers,
   ) {
     if (platform != HostPlatform.auto) return platform;
-    final vary = (headers['vary'] ?? '').toLowerCase();
-    if (vary.contains('x-fh-requested-host')) {
-      return HostPlatform.firebase;
-    }
-    return current;
+    final detected = detectHostPlatform(headers, uri: Uri.tryParse(targetUrl));
+    return detected == HostPlatform.generic ? current : detected;
   }
 
   static bool _isHtmlSpaFallback(http.Response resp) {

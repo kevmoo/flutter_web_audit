@@ -64,6 +64,7 @@ class CdpNetworkRecord {
   int? status;
   String? mimeType;
   String? cacheControl;
+  String? serverHeader;
   int encodedDataLength = 0;
   bool fromDiskCache = false;
   bool fromServiceWorker = false;
@@ -626,7 +627,9 @@ class ChromeCdpSession {
       ..fromDiskCache = response['fromDiskCache'] == true
       ..fromServiceWorker = response['fromServiceWorker'] == true;
     final headers = (response['headers'] as Map<String, Object?>?) ?? const {};
-    rec.cacheControl = _extractHeaderValue(headers, 'cache-control');
+    rec
+      ..cacheControl = _extractHeaderValue(headers, 'cache-control')
+      ..serverHeader = _extractHeaderValue(headers, 'server');
   }
 
   static String? _extractHeaderValue(

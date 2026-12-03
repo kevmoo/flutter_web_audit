@@ -20,9 +20,11 @@ class CheckCommand extends Command<void> {
       )
       ..addOption(
         'platform',
-        allowed: const <String>['auto', 'firebase', 'generic'],
+        allowed: const <String>['auto', 'firebase', 'github-pages', 'generic'],
         defaultsTo: 'auto',
-        help: 'Host platform adapter mode (auto, firebase, generic).',
+        help:
+            'Host platform adapter mode (auto, firebase, github-pages, '
+            'generic).',
       )
       ..addFlag(
         'wasm',
@@ -55,6 +57,7 @@ class CheckCommand extends Command<void> {
     final requireWasm = argResults!['wasm'] as bool? ?? true;
     final platform = switch (platformName) {
       'firebase' => HostPlatform.firebase,
+      'github-pages' => HostPlatform.githubPages,
       'generic' => HostPlatform.generic,
       _ => HostPlatform.auto,
     };

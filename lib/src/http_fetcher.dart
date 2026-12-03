@@ -55,7 +55,7 @@ class FetchedResponse {
   String get body => utf8.decode(bodyBytes, allowMalformed: true);
 }
 
-/// Raw wire size measured by streaming a `Accept-Encoding: br` response.
+/// Raw wire size measured by streaming a compressed-negotiated response.
 class WireSizeMeasurement {
   const WireSizeMeasurement({
     required this.statusCode,
@@ -170,13 +170,16 @@ class HttpFetcher {
     );
   }
 
-  /// Streams [uri] with `Accept-Encoding: br` and counts wire bytes without
-  /// buffering or decoding the Brotli payload.
-  Future<WireSizeMeasurement> measureBrotliWireBytes(Uri uri) async {
+  /// Streams [uri] with [acceptEncoding] (default `br, gzip`) and counts raw
+  /// wire bytes without buffering or decoding the payload.
+  Future<WireSizeMeasurement> measureWireBytes(
+    Uri uri, {
+    String acceptEncoding = 'br, gzip',
+  }) async {
     final result = await _sendWithRedirects(
       method: 'GET',
       uri: uri,
-      headers: const <String, String>{'accept-encoding': 'br'},
+      headers: <String, String>{'accept-encoding': acceptEncoding},
     );
     final wireBytes = await _countCappedBytes(
       result.response,
@@ -193,6 +196,84 @@ class HttpFetcher {
       contentLengthHeader: int.tryParse(respHeaders['content-length'] ?? ''),
       contentType: respHeaders['content-type'],
     );
+  }
+
+  /// Streams [uri] with `Accept-Encoding: br` and counts wire bytes without
+  /// buffering or decoding the Brotli payload.
+  Future<WireSizeMeasurement> measureBrotliWireBytes(Uri uri) =>
+      measureWireBytes(uri, acceptEncoding: 'br');
+
+  /// Fetches up to [maxPrefixBytes] of [uri] using an HTTP `Range` request
+  /// with `Accept-Encoding: identity`, cancelling the response stream once the
+  /// prefix limit is reached even if the server ignores `Range`.
+  Future<FetchedResponse> fetchPrefix(
+    Uri uri, {
+    int maxPrefixBytes = 4096,
+  }) async {
+    if (maxPrefixBytes <= 0) {
+      throw RangeError.value(
+        maxPrefixBytes,
+        'maxPrefixBytes',
+        'Must be greater than zero',
+      );
+    }
+    final result = await _sendWithRedirects(
+      method: 'GET',
+      uri: uri,
+      headers: <String, String>{
+        'accept-encoding': 'identity',
+        'range': 'bytes=0-${maxPrefixBytes - 1}',
+      },
+    );
+    final respHeaders = _flattenHeaders(result.response.headers);
+    final encoding = respHeaders['content-encoding']?.toLowerCase();
+    final rawPrefix = await _readPrefixBytes(
+      result.response,
+      result.finalUri,
+      result.deadline,
+      maxPrefixBytes,
+    );
+    final decodedPrefix = _decodePrefixBody(
+      rawPrefix,
+      statusCode: result.response.statusCode,
+      encoding: encoding,
+      maxPrefixBytes: maxPrefixBytes,
+    );
+    return FetchedResponse(
+      requestedUri: uri,
+      finalUri: result.finalUri,
+      statusCode: result.response.statusCode,
+      headers: respHeaders,
+      bodyBytes: decodedPrefix,
+      wireBytes: rawPrefix.length,
+      contentEncoding: respHeaders['content-encoding'],
+      contentLengthHeader: int.tryParse(respHeaders['content-length'] ?? ''),
+      redirectCount: result.redirectCount,
+    );
+  }
+
+  static Uint8List _decodePrefixBody(
+    Uint8List rawBytes, {
+    required int statusCode,
+    required String? encoding,
+    required int maxPrefixBytes,
+  }) {
+    if (rawBytes.isEmpty ||
+        statusCode != 200 ||
+        encoding == null ||
+        !_isGzipEncoding(encoding)) {
+      return rawBytes;
+    }
+    final sink = _PrefixBytesSink(maxPrefixBytes);
+    try {
+      gzip.decoder.startChunkedConversion(sink)
+        ..add(rawBytes)
+        ..close();
+    } on FormatException {
+      // Truncated gzip stream after prefix cap: return bytes decoded so far.
+    }
+    final decoded = sink.takeBytes();
+    return decoded.isNotEmpty ? decoded : rawBytes;
   }
 
   /// Issues a `HEAD` request to [uri] with `Accept-Encoding: identity` and
@@ -443,6 +524,34 @@ class HttpFetcher {
     return builder.takeBytes();
   }
 
+  Future<Uint8List> _readPrefixBytes(
+    HttpClientResponse response,
+    Uri uri,
+    DateTime deadline,
+    int maxPrefixBytes,
+  ) async {
+    final builder = BytesBuilder(copy: false);
+    final iter = StreamIterator<List<int>>(response);
+    var total = 0;
+    try {
+      while (total < maxPrefixBytes &&
+          await _moveNextBefore(iter, deadline, uri)) {
+        final chunk = iter.current;
+        final remaining = maxPrefixBytes - total;
+        if (chunk.length <= remaining) {
+          builder.add(chunk);
+          total += chunk.length;
+        } else {
+          builder.add(chunk.sublist(0, remaining));
+          total = maxPrefixBytes;
+        }
+      }
+    } finally {
+      await iter.cancel();
+    }
+    return builder.takeBytes();
+  }
+
   Future<int> _countCappedBytes(
     HttpClientResponse response,
     Uri uri,
@@ -611,6 +720,32 @@ class _CappedBytesSink implements Sink<List<int>> {
       );
     }
     _builder.add(data);
+  }
+
+  @override
+  void close() {}
+
+  Uint8List takeBytes() => _builder.takeBytes();
+}
+
+class _PrefixBytesSink implements Sink<List<int>> {
+  _PrefixBytesSink(this._maxBytes);
+
+  final int _maxBytes;
+  final BytesBuilder _builder = BytesBuilder(copy: false);
+  var _total = 0;
+
+  @override
+  void add(List<int> data) {
+    if (_total >= _maxBytes) return;
+    final remaining = _maxBytes - _total;
+    if (data.length <= remaining) {
+      _builder.add(data);
+      _total += data.length;
+    } else {
+      _builder.add(data.sublist(0, remaining));
+      _total = _maxBytes;
+    }
   }
 
   @override

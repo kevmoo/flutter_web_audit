@@ -622,6 +622,55 @@ void main() {
       expect(decoded.containsKey('source_mapping_url'), isFalse);
     });
   });
+
+  group('Flutter Web platform lookup table classification', () {
+    test('separates base36 CSV and RLE Unicode tables from app strings', () {
+      final base36Csv = List<String>.generate(
+        5000,
+        (int i) => '${i.toRadixString(36)},',
+      ).join();
+      final rleTable = '1eA63W95E95G92R95F95O95Rb25C63H95Tc' * 600;
+      const appString = 'Hello Flutter app string';
+
+      final bytes = _buildModule(<List<int>>[
+        _importSection(<List<int>>[
+          _stringConstantImport(base36Csv),
+          _stringConstantImport(rleTable),
+          _stringConstantImport(appString),
+        ]),
+      ]);
+
+      final result = WasmInspector.inspect(bytes);
+      expect(result.valid, isTrue);
+      final bloat = result.stringBloat;
+      expect(bloat.platformTableCount, 2);
+      expect(bloat.platformTableBytes, base36Csv.length + rleTable.length);
+      expect(bloat.appImportedStringBytes, appString.length);
+      expect(bloat.base64BlobCount, 0);
+      expect(bloat.grammarClusterCount, 0);
+    });
+
+    test('does not classify real base64 or JSON payloads as engine tables', () {
+      final base64Blob =
+          'AAEAAAALAIAAAwAwR1NVQrD+s+0AAAE4AAAAQk9TLzJAKEx+AAABfAAAAFZjbWFw' *
+          350;
+      final jsonBlob = '{"key":"value with spaces","n":123},' * 600;
+
+      final bytes = _buildModule(<List<int>>[
+        _importSection(<List<int>>[
+          _stringConstantImport(base64Blob),
+          _stringConstantImport(jsonBlob),
+        ]),
+      ]);
+
+      final bloat = WasmInspector.inspect(bytes).stringBloat;
+      expect(bloat.platformTableCount, 0);
+      expect(bloat.platformTableBytes, 0);
+      expect(bloat.appImportedStringBytes, base64Blob.length + jsonBlob.length);
+      expect(bloat.base64BlobCount, 1);
+      expect(bloat.embeddedTtfCount, 1);
+    });
+  });
 }
 
 Uint8List _wasmHeader() =>

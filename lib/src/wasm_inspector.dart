@@ -7,6 +7,8 @@ class WasmStringBloatSummary {
   const WasmStringBloatSummary({
     this.importedStringCount = 0,
     this.importedStringBytes = 0,
+    this.platformTableCount = 0,
+    this.platformTableBytes = 0,
     this.base64BlobCount = 0,
     this.base64BlobBytes = 0,
     this.embeddedTtfCount = 0,
@@ -18,6 +20,8 @@ class WasmStringBloatSummary {
 
   final int importedStringCount;
   final int importedStringBytes;
+  final int platformTableCount;
+  final int platformTableBytes;
   final int base64BlobCount;
   final int base64BlobBytes;
   final int embeddedTtfCount;
@@ -26,9 +30,18 @@ class WasmStringBloatSummary {
   final int grammarClusterCount;
   final List<String> topSamples;
 
+  /// Imported string constant bytes excluding recognized Flutter Web engine
+  /// Unicode and font-fallback lookup tables.
+  int get appImportedStringBytes => importedStringBytes > platformTableBytes
+      ? importedStringBytes - platformTableBytes
+      : 0;
+
   Map<String, Object?> toJson() => <String, Object?>{
     'imported_string_count': importedStringCount,
     'imported_string_bytes': importedStringBytes,
+    if (platformTableCount > 0) 'platform_table_count': platformTableCount,
+    if (platformTableBytes > 0) 'platform_table_bytes': platformTableBytes,
+    'app_imported_string_bytes': appImportedStringBytes,
     'base64_blob_count': base64BlobCount,
     'base64_blob_bytes': base64BlobBytes,
     'embedded_ttf_count': embeddedTtfCount,
@@ -119,6 +132,7 @@ const Map<int, String> _standardSectionNames = <int, String>{
 };
 
 const int _minBase64Length = 4096;
+const int _minPlatformTableLength = 16 * 1024;
 const int _minDataSliceLength = 12;
 const int _minSvgPathLength = 12;
 const int _minGrammarLength = 40;
@@ -667,6 +681,8 @@ class _BloatSample {
 class _BloatTracker {
   int _importedStringCount = 0;
   int _importedStringBytes = 0;
+  int _platformTableCount = 0;
+  int _platformTableBytes = 0;
   int _base64BlobCount = 0;
   int _base64BlobBytes = 0;
   int _embeddedTtfCount = 0;
@@ -678,6 +694,11 @@ class _BloatTracker {
   void recordImportedString(String text, int rawBytes) {
     _importedStringCount++;
     _importedStringBytes += rawBytes;
+    if (_isFlutterWebPlatformTable(text)) {
+      _platformTableCount++;
+      _platformTableBytes += rawBytes;
+      return;
+    }
     inspectString(text);
   }
 
@@ -759,6 +780,8 @@ class _BloatTracker {
   WasmStringBloatSummary build() => WasmStringBloatSummary(
     importedStringCount: _importedStringCount,
     importedStringBytes: _importedStringBytes,
+    platformTableCount: _platformTableCount,
+    platformTableBytes: _platformTableBytes,
     base64BlobCount: _base64BlobCount,
     base64BlobBytes: _base64BlobBytes,
     embeddedTtfCount: _embeddedTtfCount,
@@ -769,6 +792,46 @@ class _BloatTracker {
       _topSamples.map((_BloatSample s) => s.label),
     ),
   );
+}
+
+bool _isFlutterWebPlatformTable(String text) {
+  if (text.length < _minPlatformTableLength) return false;
+  return _isBase36CsvLookupTable(text) || _isRleUnicodePropertyTable(text);
+}
+
+bool _isBase36CsvLookupTable(String text) {
+  var commas = 0;
+  var digits = 0;
+  for (var i = 0; i < text.length; i++) {
+    final cu = text.codeUnitAt(i);
+    if (cu == 0x2C) {
+      commas++;
+    } else if (cu >= 0x30 && cu <= 0x39) {
+      digits++;
+    } else if (cu < 0x61 || cu > 0x7A) {
+      return false;
+    }
+  }
+  return commas * 20 >= text.length && digits * 4 >= text.length;
+}
+
+bool _isRleUnicodePropertyTable(String text) {
+  var digits = 0;
+  var hasUpper = false;
+  var hasLower = false;
+  for (var i = 0; i < text.length; i++) {
+    final cu = text.codeUnitAt(i);
+    if (cu >= 0x30 && cu <= 0x39) {
+      digits++;
+    } else if (cu >= 0x41 && cu <= 0x5A) {
+      hasUpper = true;
+    } else if (cu >= 0x61 && cu <= 0x7A) {
+      hasLower = true;
+    } else {
+      return false;
+    }
+  }
+  return hasUpper && hasLower && digits * 100 >= text.length * 35;
 }
 
 int _compareSamples(_BloatSample a, _BloatSample b) {
