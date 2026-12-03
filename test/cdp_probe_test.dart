@@ -764,151 +764,176 @@ void main() {
     });
   });
 
-  group('CdpProbe live Chrome mock-HTML integration', () {
-    late HttpServer server;
+  group(
+    'CdpProbe live Chrome mock-HTML integration',
+    () {
+      late HttpServer server;
 
-    setUp(() async {
-      server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0)
-        ..listen(_handleMockRequest);
-    });
+      setUp(() async {
+        server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0)
+          ..listen(_handleMockRequest);
+      });
 
-    tearDown(() async {
-      await server.close(force: true);
-    });
+      tearDown(() async {
+        await server.close(force: true);
+      });
 
-    test('probes mock Flutter app with cold+warm disk cache, strict img-src '
+      test(
+        'probes mock Flutter app with cold+warm disk cache, strict img-src '
         'CSP focus contrast, scroll-shift guard, semantics activation, '
-        'stuttered label, unlabeled input, and off-screen IME trap', () async {
-      final url = Uri.parse('http://127.0.0.1:${server.port}/flutter-app');
-      final report = await CdpProbe.run(
-        url,
-        options: const CdpProbeOptions(
-          allowPrivateIps: true,
-          warm: true,
-          a11yFocus: true,
-          timeout: Duration(seconds: 20),
-        ),
+        'stuttered label, unlabeled input, and off-screen IME trap',
+        () async {
+          final url = Uri.parse('http://127.0.0.1:${server.port}/flutter-app');
+          final report = await CdpProbe.run(
+            url,
+            options: const CdpProbeOptions(
+              allowPrivateIps: true,
+              warm: true,
+              a11yFocus: true,
+              timeout: Duration(seconds: 20),
+            ),
+          );
+
+          expect(report.flutterReady, isTrue);
+          expect(report.runtime.hasFlutterView, isTrue);
+          expect(report.runtime.hasCanvas, isTrue);
+          expect(report.runtime.renderer, 'skwasm');
+          expect(report.runtime.skwasmMultiThreaded, isTrue);
+          expect(report.runtime.skwasmIsWimp, isFalse);
+          expect(report.coldBoot.wireBytes, greaterThan(0));
+          expect(report.coldBoot.flutterViewMountMs, isNotNull);
+          expect(report.coldBoot.jsHeapUsedBytes, greaterThan(0));
+          expect(
+            report.coldBoot.duplicateAssetUrls,
+            contains('http://127.0.0.1:${server.port}/assets/fonts/Demo.ttf'),
+          );
+          expect(
+            report.findings.any(
+              (AuditFinding f) =>
+                  f.id == 'PR-NET-01' && f.owner == FindingOwner.app,
+            ),
+            isTrue,
+          );
+
+          expect(report.warmReload, isNotNull);
+          expect(
+            report.warmReload!.fromDiskCacheCount,
+            greaterThanOrEqualTo(1),
+          );
+          expect(
+            report.warmReload!.warmWireBytes,
+            lessThan(report.coldBoot.wireBytes),
+          );
+
+          expect(report.a11y.semanticsPlaceholderFound, isTrue);
+          expect(report.a11y.semanticsActivated, isTrue);
+          expect(report.a11y.domSemanticsNodeCount, greaterThanOrEqualTo(3));
+          expect(
+            report.a11y.stutteredLabels,
+            contains('Bold (Ctrl+B) Bold (Ctrl+B)'),
+          );
+          expect(report.a11y.unlabeledInputCount, greaterThanOrEqualTo(1));
+          expect(report.a11y.hasOffscreenImeTrap, isTrue);
+          expect(report.a11y.hasRootWrappingMenubar, isTrue);
+
+          final samples = report.a11y.focusContrastSamples;
+          expect(samples, isNotEmpty);
+          final highContrast = samples.firstWhere(
+            (FocusContrastSample s) => s.id == 'btn-high',
+          );
+          expect(highContrast.skipped, isFalse);
+          expect(highContrast.passesWcag1411, isTrue);
+
+          final m3Low = samples.firstWhere(
+            (FocusContrastSample s) => s.id == 'btn-m3',
+          );
+          expect(m3Low.skipped, isFalse);
+          expect(m3Low.isM3TenPercentCeiling, isTrue);
+
+          final shifted = samples.firstWhere(
+            (FocusContrastSample s) => s.id == 'btn-shift',
+          );
+          expect(shifted.skipped, isTrue);
+          expect(shifted.skipReason, 'element_shifted_on_focus');
+        },
       );
 
-      expect(report.flutterReady, isTrue);
-      expect(report.runtime.hasFlutterView, isTrue);
-      expect(report.runtime.hasCanvas, isTrue);
-      expect(report.runtime.renderer, 'skwasm');
-      expect(report.runtime.skwasmMultiThreaded, isTrue);
-      expect(report.runtime.skwasmIsWimp, isFalse);
-      expect(report.coldBoot.wireBytes, greaterThan(0));
-      expect(report.coldBoot.flutterViewMountMs, isNotNull);
-      expect(report.coldBoot.jsHeapUsedBytes, greaterThan(0));
-      expect(
-        report.coldBoot.duplicateAssetUrls,
-        contains('http://127.0.0.1:${server.port}/assets/fonts/Demo.ttf'),
-      );
-      expect(
-        report.findings.any(
-          (AuditFinding f) =>
-              f.id == 'PR-NET-01' && f.owner == FindingOwner.app,
-        ),
-        isTrue,
-      );
+      test('resolves JS-hydrated wrapper iframe and probes embedded Flutter '
+          'URL', () async {
+        final url = Uri.parse('http://127.0.0.1:${server.port}/wrapper');
+        final report = await CdpProbe.run(
+          url,
+          options: const CdpProbeOptions(
+            allowPrivateIps: true,
+            timeout: Duration(seconds: 20),
+          ),
+        );
 
-      expect(report.warmReload, isNotNull);
-      expect(report.warmReload!.fromDiskCacheCount, greaterThanOrEqualTo(1));
-      expect(
-        report.warmReload!.warmWireBytes,
-        lessThan(report.coldBoot.wireBytes),
-      );
+        expect(
+          report.detectedIframeUrl,
+          'http://127.0.0.1:${server.port}/flutter-app',
+        );
+        expect(report.followedIframe, isTrue);
+        expect(report.finalUrl, 'http://127.0.0.1:${server.port}/flutter-app');
+        expect(report.flutterReady, isTrue);
+      });
 
-      expect(report.a11y.semanticsPlaceholderFound, isTrue);
-      expect(report.a11y.semanticsActivated, isTrue);
-      expect(report.a11y.domSemanticsNodeCount, greaterThanOrEqualTo(3));
-      expect(
-        report.a11y.stutteredLabels,
-        contains('Bold (Ctrl+B) Bold (Ctrl+B)'),
-      );
-      expect(report.a11y.unlabeledInputCount, greaterThanOrEqualTo(1));
-      expect(report.a11y.hasOffscreenImeTrap, isTrue);
-      expect(report.a11y.hasRootWrappingMenubar, isTrue);
+      test('detects WCAG 2.1.2 keyboard focus trap and silentReparentBlur in '
+          'real Chrome', () async {
+        final trapUrl = Uri.parse('http://127.0.0.1:${server.port}/trap');
+        final trapReport = await CdpProbe.run(
+          trapUrl,
+          options: const CdpProbeOptions(
+            allowPrivateIps: true,
+            timeout: Duration(seconds: 15),
+          ),
+        );
+        expect(trapReport.a11y.keyboardTrapDetected, isTrue);
+        expect(
+          trapReport.findings.any((AuditFinding f) => f.id == 'PR-A11Y-01'),
+          isTrue,
+        );
 
-      final samples = report.a11y.focusContrastSamples;
-      expect(samples, isNotEmpty);
-      final highContrast = samples.firstWhere(
-        (FocusContrastSample s) => s.id == 'btn-high',
-      );
-      expect(highContrast.skipped, isFalse);
-      expect(highContrast.passesWcag1411, isTrue);
-
-      final m3Low = samples.firstWhere(
-        (FocusContrastSample s) => s.id == 'btn-m3',
-      );
-      expect(m3Low.skipped, isFalse);
-      expect(m3Low.isM3TenPercentCeiling, isTrue);
-
-      final shifted = samples.firstWhere(
-        (FocusContrastSample s) => s.id == 'btn-shift',
-      );
-      expect(shifted.skipped, isTrue);
-      expect(shifted.skipReason, 'element_shifted_on_focus');
-    });
-
-    test('resolves JS-hydrated wrapper iframe and probes embedded Flutter '
-        'URL', () async {
-      final url = Uri.parse('http://127.0.0.1:${server.port}/wrapper');
-      final report = await CdpProbe.run(
-        url,
-        options: const CdpProbeOptions(
-          allowPrivateIps: true,
-          timeout: Duration(seconds: 20),
-        ),
-      );
-
-      expect(
-        report.detectedIframeUrl,
-        'http://127.0.0.1:${server.port}/flutter-app',
-      );
-      expect(report.followedIframe, isTrue);
-      expect(report.finalUrl, 'http://127.0.0.1:${server.port}/flutter-app');
-      expect(report.flutterReady, isTrue);
-    });
-
-    test('detects WCAG 2.1.2 keyboard focus trap and silentReparentBlur in '
-        'real Chrome', () async {
-      final trapUrl = Uri.parse('http://127.0.0.1:${server.port}/trap');
-      final trapReport = await CdpProbe.run(
-        trapUrl,
-        options: const CdpProbeOptions(
-          allowPrivateIps: true,
-          timeout: Duration(seconds: 15),
-        ),
-      );
-      expect(trapReport.a11y.keyboardTrapDetected, isTrue);
-      expect(
-        trapReport.findings.any((AuditFinding f) => f.id == 'PR-A11Y-01'),
-        isTrue,
-      );
-
-      final blurUrl = Uri.parse('http://127.0.0.1:${server.port}/reparent');
-      final blurReport = await CdpProbe.run(
-        blurUrl,
-        options: const CdpProbeOptions(
-          allowPrivateIps: true,
-          timeout: Duration(seconds: 15),
-        ),
-      );
-      expect(blurReport.a11y.silentReparentBlurCount, greaterThanOrEqualTo(1));
-      expect(
-        blurReport.findings.any(
-          (AuditFinding f) =>
-              f.id == 'PR-A11Y-06' && f.owner == FindingOwner.platform,
-        ),
-        isTrue,
-      );
-    });
-  }, skip: _hasLocalChrome() ? false : 'No local Chrome binary installed');
+        final blurUrl = Uri.parse('http://127.0.0.1:${server.port}/reparent');
+        final blurReport = await CdpProbe.run(
+          blurUrl,
+          options: const CdpProbeOptions(
+            allowPrivateIps: true,
+            timeout: Duration(seconds: 15),
+          ),
+        );
+        expect(
+          blurReport.a11y.silentReparentBlurCount,
+          greaterThanOrEqualTo(1),
+        );
+        expect(
+          blurReport.findings.any(
+            (AuditFinding f) =>
+                f.id == 'PR-A11Y-06' && f.owner == FindingOwner.platform,
+          ),
+          isTrue,
+        );
+      });
+    },
+    timeout: const Timeout(Duration(seconds: 60)),
+    skip: _hasLocalChrome() ? false : 'No local Chrome binary installed',
+  );
 
   _registerRegressionTests();
 }
 
 void _registerRegressionTests() {
+  test('effectiveChromeStartupTimeout floors cold launch budget at 30s', () {
+    expect(
+      CdpProbe.effectiveChromeStartupTimeout(const Duration(seconds: 10)),
+      const Duration(seconds: 30),
+    );
+    expect(
+      CdpProbe.effectiveChromeStartupTimeout(const Duration(seconds: 45)),
+      const Duration(seconds: 45),
+    );
+  });
+
   test('dedupeStutteredLabels collapses newline and space variants', () {
     final deduped = CdpProbe.dedupeStutteredLabels(const <String>[
       'Bold (Ctrl+B)\nBold (Ctrl+B)',
@@ -922,104 +947,117 @@ void _registerRegressionTests() {
     ]);
   });
 
-  group('CdpProbe SSRF & live regressions', () {
-    late HttpServer mainServer;
-    late HttpServer secretServer;
-    var secretHits = 0;
+  group(
+    'CdpProbe SSRF & live regressions',
+    () {
+      late HttpServer mainServer;
+      late HttpServer secretServer;
+      var secretHits = 0;
 
-    setUp(() async {
-      secretHits = 0;
-      secretServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0)
-        ..listen((HttpRequest req) {
-          secretHits++;
-          req.response
-            ..headers.contentType = ContentType.html
-            ..write('<html><body>TOP_SECRET_INTERNAL_DATA</body></html>')
-            ..close();
-        });
-      mainServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0)
-        ..listen(
-          (HttpRequest req) => _handleRegressionRequest(req, secretServer.port),
-        );
-    });
+      setUp(() async {
+        secretHits = 0;
+        secretServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0)
+          ..listen((HttpRequest req) {
+            secretHits++;
+            req.response
+              ..headers.contentType = ContentType.html
+              ..write('<html><body>TOP_SECRET_INTERNAL_DATA</body></html>')
+              ..close();
+          });
+        mainServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0)
+          ..listen(
+            (HttpRequest req) =>
+                _handleRegressionRequest(req, secretServer.port),
+          );
+      });
 
-    tearDown(() async {
-      await mainServer.close(force: true);
-      await secretServer.close(force: true);
-    });
+      tearDown(() async {
+        await mainServer.close(force: true);
+        await secretServer.close(force: true);
+      });
 
-    Future<void> blockSecretPort(Uri uri) async {
-      if (uri.port == secretServer.port) {
-        throw SsrfBlockedException(uri, 'Blocked internal test port.');
+      Future<void> blockSecretPort(Uri uri) async {
+        if (uri.port == secretServer.port) {
+          throw SsrfBlockedException(uri, 'Blocked internal test port.');
+        }
       }
-    }
 
-    test('blocks HTTP 302 redirect and iframe SSRF via CDP Fetch', () async {
-      await expectLater(
-        () => CdpProbe.run(
-          Uri.parse('http://127.0.0.1:${mainServer.port}/redirect-ssrf'),
+      test('blocks HTTP 302 redirect and iframe SSRF via CDP Fetch', () async {
+        await expectLater(
+          () => CdpProbe.run(
+            Uri.parse('http://127.0.0.1:${mainServer.port}/redirect-ssrf'),
+            options: CdpProbeOptions(
+              allowPrivateIps: true,
+              uriValidator: blockSecretPort,
+              timeout: const Duration(seconds: 15),
+            ),
+          ),
+          throwsA(isA<SsrfBlockedException>()),
+        );
+        expect(secretHits, 0);
+
+        final subframeReport = await CdpProbe.run(
+          Uri.parse('http://127.0.0.1:${mainServer.port}/subframe-ssrf'),
           options: CdpProbeOptions(
             allowPrivateIps: true,
+            followIframe: false,
             uriValidator: blockSecretPort,
-            timeout: const Duration(seconds: 15),
+            timeout: const Duration(seconds: 10),
           ),
-        ),
-        throwsA(isA<SsrfBlockedException>()),
-      );
-      expect(secretHits, 0);
+        );
+        expect(secretHits, 0);
+        expect(subframeReport.flutterReady, isFalse);
+      });
 
-      final subframeReport = await CdpProbe.run(
-        Uri.parse('http://127.0.0.1:${mainServer.port}/subframe-ssrf'),
-        options: CdpProbeOptions(
-          allowPrivateIps: true,
-          followIframe: false,
-          uriValidator: blockSecretPort,
-          timeout: const Duration(seconds: 10),
-        ),
-      );
-      expect(secretHits, 0);
-      expect(subframeReport.flutterReady, isFalse);
-    });
-
-    test('ignores decorative non-Flutter canvas on wrapper, parses Emscripten '
+      test(
+        'ignores decorative non-Flutter canvas on wrapper, parses Emscripten '
         '_skwasm_* exports, checks shadow aria-labelledby, and preserves '
-        'boot timing order', () async {
-      final report = await CdpProbe.run(
-        Uri.parse('http://127.0.0.1:${mainServer.port}/wrapper-canvas'),
-        options: const CdpProbeOptions(
-          allowPrivateIps: true,
-          a11yFocus: true,
-          timeout: Duration(seconds: 20),
-        ),
-      );
+        'boot timing order',
+        () async {
+          final report = await CdpProbe.run(
+            Uri.parse('http://127.0.0.1:${mainServer.port}/wrapper-canvas'),
+            options: const CdpProbeOptions(
+              allowPrivateIps: true,
+              a11yFocus: true,
+              timeout: Duration(seconds: 20),
+            ),
+          );
 
-      expect(report.followedIframe, isTrue);
-      expect(
-        report.detectedIframeUrl,
-        'http://127.0.0.1:${mainServer.port}/flutter-app',
+          expect(report.followedIframe, isTrue);
+          expect(
+            report.detectedIframeUrl,
+            'http://127.0.0.1:${mainServer.port}/flutter-app',
+          );
+          expect(report.flutterReady, isTrue);
+          expect(report.runtime.skwasmMultiThreaded, isTrue);
+          expect(report.runtime.skwasmIsWimp, isFalse);
+          expect(report.coldBoot.canvasMountMs, isNotNull);
+          expect(report.coldBoot.firstPostBootRafMs, isNotNull);
+          expect(
+            report.coldBoot.firstPostBootRafMs!,
+            greaterThanOrEqualTo(report.coldBoot.canvasMountMs!),
+          );
+          expect(
+            report.a11y.focusContrastSamples.any(
+              (FocusContrastSample s) =>
+                  s.tag == 'flutter-view' ||
+                  s.role == 'none' ||
+                  s.role == 'group',
+            ),
+            isFalse,
+          );
+          expect(
+            report.a11y.unlabeledInputs.any(
+              (String s) => s.contains('shadow-inp'),
+            ),
+            isFalse,
+          );
+        },
       );
-      expect(report.flutterReady, isTrue);
-      expect(report.runtime.skwasmMultiThreaded, isTrue);
-      expect(report.runtime.skwasmIsWimp, isFalse);
-      expect(report.coldBoot.canvasMountMs, isNotNull);
-      expect(report.coldBoot.firstPostBootRafMs, isNotNull);
-      expect(
-        report.coldBoot.firstPostBootRafMs!,
-        greaterThanOrEqualTo(report.coldBoot.canvasMountMs!),
-      );
-      expect(
-        report.a11y.focusContrastSamples.any(
-          (FocusContrastSample s) =>
-              s.tag == 'flutter-view' || s.role == 'none' || s.role == 'group',
-        ),
-        isFalse,
-      );
-      expect(
-        report.a11y.unlabeledInputs.any((String s) => s.contains('shadow-inp')),
-        isFalse,
-      );
-    });
-  }, skip: _hasLocalChrome() ? false : 'No local Chrome binary installed');
+    },
+    timeout: const Timeout(Duration(seconds: 60)),
+    skip: _hasLocalChrome() ? false : 'No local Chrome binary installed',
+  );
 }
 
 void _handleRegressionRequest(HttpRequest req, int secretPort) {
