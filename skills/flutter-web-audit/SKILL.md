@@ -35,10 +35,16 @@ Useful flags: `--allow-private-ips` (localhost/private staging),
 auto-detected), `--no-wasm` (JS-only deployments), and `--timeout <seconds>`.
 
 Read the compact JSON output (`needs_tier1_wrapper_resolution`, `wrapper_kind`,
-`findings`, `payload_sizes`, `wasm_inspection`, `font_audit`, `source_maps`,
-`summary`). Exit codes: `0` (no `fail` findings), `1` (`fail` finding or fatal
-error — including in `audit` whenever `static_audit` has `fail > 0`, even if
-`probe_audit` succeeds), `64` (invalid usage).
+`caching_posture`, `findings`, `payload_sizes`, `wasm_inspection`, `font_audit`,
+`source_maps`, `summary`). `caching_posture` summarizes HTTP caching headers on
+a four-level scale (`optimal` | `optimizable` | `suboptimal` | `broken`)—for
+example, GitHub Pages' fixed `max-age=600` collapses into a single platform
+finding (`CH-HOST-01`: `optimizable` with `--web-content-hash`, `suboptimal`
+without), reserving `broken` (`fail`) for cache poisoning, SPA HTML rewrites,
+HTTP 4xx/5xx errors, or strict `--content-hash` violations. Exit codes: `0` (no
+`fail` findings), `1` (`fail` finding or fatal error — including in `audit`
+whenever `static_audit` has `fail > 0`, even if `probe_audit` succeeds), `64`
+(invalid usage).
 
 Tier 0 already covers wrapper/iframe/Rocket Loader detection, HTTP caching and
 COOP/COEP headers (including Firebase Hosting and GitHub Pages host detection),

@@ -7,6 +7,9 @@ enum FindingOwner { app, platform }
 /// Severity level for Tier 0 static audit findings.
 enum FindingSeverity { ok, info, warn, fail }
 
+/// Four-level HTTP caching header health posture for Tier 0 static audits.
+enum CachingPosture { optimal, optimizable, suboptimal, broken }
+
 /// One structured finding emitted by the Tier 0 static auditor.
 class AuditFinding {
   const AuditFinding({
@@ -236,6 +239,7 @@ class StaticAuditReport {
     this.wrapperDetails,
     this.buildConfig,
     required this.headers,
+    this.cachingPosture,
     this.payloadSizes = const <PayloadSizeEntry>[],
     this.wasmInspection,
     this.fontAudit,
@@ -250,6 +254,7 @@ class StaticAuditReport {
   final Map<String, Object?>? wrapperDetails;
   final BuildConfigSummary? buildConfig;
   final SecurityHeadersSummary headers;
+  final CachingPosture? cachingPosture;
   final List<PayloadSizeEntry> payloadSizes;
   final WasmInspectionResult? wasmInspection;
   final FontAuditSummary? fontAudit;
@@ -270,6 +275,7 @@ class StaticAuditReport {
     if (wrapperDetails != null) 'wrapper_details': wrapperDetails,
     if (buildConfig != null) 'build_config': buildConfig!.toJson(),
     'headers': headers.toJson(),
+    if (cachingPosture != null) 'caching_posture': cachingPosture!.name,
     if (payloadSizes.isNotEmpty)
       'payload_sizes': payloadSizes
           .map((PayloadSizeEntry e) => e.toJson())

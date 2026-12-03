@@ -72,6 +72,7 @@ class UrlCheckArtifacts {
     this.indexResponse,
     this.bootstrapResponse,
     this.assetResponses = const <String, http.Response>{},
+    this.missingProbeResponses = const <String, http.Response>{},
     this.hasHashedAssets = false,
     this.hasPrecacheManifest = false,
   });
@@ -80,6 +81,7 @@ class UrlCheckArtifacts {
   final http.Response? indexResponse;
   final http.Response? bootstrapResponse;
   final Map<String, http.Response> assetResponses;
+  final Map<String, http.Response> missingProbeResponses;
   final bool hasHashedAssets;
   final bool hasPrecacheManifest;
 }
@@ -234,6 +236,8 @@ class _ArtifactCollector {
   http.Response? indexResponse;
   http.Response? bootstrapResponse;
   final Map<String, http.Response> assetResponses = <String, http.Response>{};
+  final Map<String, http.Response> missingProbeResponses =
+      <String, http.Response>{};
   bool hasHashedAssets = false;
   bool hasPrecacheManifest = false;
 
@@ -252,6 +256,9 @@ class _ArtifactCollector {
     indexResponse: indexResponse,
     bootstrapResponse: bootstrapResponse,
     assetResponses: Map<String, http.Response>.unmodifiable(assetResponses),
+    missingProbeResponses: Map<String, http.Response>.unmodifiable(
+      missingProbeResponses,
+    ),
     hasHashedAssets: hasHashedAssets,
     hasPrecacheManifest: hasPrecacheManifest,
   );
@@ -351,6 +358,7 @@ class UrlChecker {
         baseUri: baseUri,
         currentPlatform: detectedPlatform,
         findings: findings,
+        artifacts: artifacts,
       );
 
       return CheckReport(
@@ -924,6 +932,7 @@ class UrlChecker {
     required Uri baseUri,
     required HostPlatform currentPlatform,
     required List<CheckFinding> findings,
+    required _ArtifactCollector artifacts,
   }) async {
     const missingProbes = <String>[
       'main.dart.00000000.js',
@@ -933,6 +942,7 @@ class UrlChecker {
     var detected = currentPlatform;
     for (final probePath in missingProbes) {
       final probeResp = await _client.get(baseUri.resolve(probePath));
+      artifacts.missingProbeResponses[probePath] = probeResp;
       detected = _detectPlatform(detected, probeResp.headers);
       _evaluateMissingProbeResponse(
         baseUri: baseUri,
@@ -1294,7 +1304,7 @@ class UrlChecker {
   }) {
     final rawCc = resp.headers['cache-control'];
     final cc = CacheDirectives.parse(rawCc);
-    final effectiveMaxAge = cc.sMaxAge ?? cc.maxAge ?? 0;
+    final effectiveMaxAge = _maxNegativeCacheTtl(cc);
 
     if (!cc.noCache && !cc.noStore && (cc.immutable || effectiveMaxAge > 60)) {
       if (_isLocalSuperstatic404(baseUri, resp)) {
@@ -1348,6 +1358,13 @@ class UrlChecker {
         ),
       );
     }
+  }
+
+  static int _maxNegativeCacheTtl(CacheDirectives cc) {
+    final browser = cc.maxAge ?? 0;
+    final shared = cc.sMaxAge ?? 0;
+    final maxTtl = browser > shared ? browser : shared;
+    return maxTtl > 0 ? maxTtl : 0;
   }
 
   static String _normalizeRelativePath(String rawPath) =>

@@ -73,6 +73,7 @@ _flutter.buildConfig = {
 
       final report = await auditor.audit('http://127.0.0.1:${server.port}/');
       expect(report.hasFailures, isFalse);
+      expect(report.cachingPosture, CachingPosture.optimal);
       expect(report.wrapperKind, 'standalone');
       expect(report.needsTier1WrapperResolution, isFalse);
       expect(report.headers.crossOriginIsolated, isTrue);
@@ -93,8 +94,10 @@ _flutter.buildConfig = {
       expect(utf8.encode(jsonText).length, lessThan(4096));
       final decoded = jsonDecode(jsonText) as Map<String, Object?>;
       expect(decoded['needs_tier1_wrapper_resolution'], isFalse);
+      expect(decoded['caching_posture'], 'optimal');
 
       final markdown = ReportFormatter.formatMarkdown(report);
+      expect(markdown, contains('- **Caching Posture**: `optimal`'));
       expect(markdown, contains('## App-Actionable Wins'));
       expect(markdown, contains('## Platform Rough Edges'));
     });
@@ -151,6 +154,7 @@ _flutter.buildConfig = {
       expect(byId['FN-01']?.severity, FindingSeverity.warn);
       expect(report.fontAudit?.embeddedTtfCount, greaterThan(0));
       expect(report.hasFailures, isFalse);
+      expect(report.cachingPosture, CachingPosture.optimizable);
 
       final strictAuditor = StaticAuditor(
         allowPrivateIps: true,
@@ -160,6 +164,7 @@ _flutter.buildConfig = {
       final strictReport = await strictAuditor.audit(
         'http://127.0.0.1:${server.port}/',
       );
+      expect(strictReport.cachingPosture, CachingPosture.broken);
       expect(
         strictReport.findings.any(
           (AuditFinding f) =>
@@ -188,6 +193,7 @@ _flutter.buildConfig = {
       final report = await auditor.audit('http://127.0.0.1:${server.port}/');
       expect(report.wrapperKind, 'iframe_embed');
       expect(report.needsTier1WrapperResolution, isTrue);
+      expect(report.cachingPosture, isNull);
       expect(report.hasFailures, isFalse);
       expect(report.findings.any((AuditFinding f) => f.id == 'WR-01'), isTrue);
       expect(report.findings.any((AuditFinding f) => f.id == 'WR-03'), isTrue);
@@ -218,6 +224,7 @@ _flutter.buildConfig = {
       );
       expect(report.hasFailures, isTrue);
       expect(report.needsTier1WrapperResolution, isFalse);
+      expect(report.cachingPosture, isNull);
       expect(
         report.findings.any(
           (AuditFinding f) =>
@@ -397,6 +404,7 @@ _flutter.buildConfig = {
             req.response.add(body);
           }
         } else {
+          req.response.headers.removeAll('cache-control');
           req.response.statusCode = 404;
         }
         await req.response.close();
@@ -408,6 +416,7 @@ _flutter.buildConfig = {
       final report = await auditor.audit('http://127.0.0.1:${server.port}/');
       expect(report.headers.detectedPlatform, HostPlatform.githubPages.name);
       expect(report.hasFailures, isFalse);
+      expect(report.cachingPosture, CachingPosture.suboptimal);
 
       final byId = <String, List<AuditFinding>>{};
       for (final f in report.findings) {
@@ -417,8 +426,12 @@ _flutter.buildConfig = {
       expect(byId['SZ-03']?.single.owner, FindingOwner.app);
       expect(byId['WI-08'], isNull);
       expect(byId['WI-09']?.single.owner, FindingOwner.platform);
-      expect(byId['F-01']?.single.owner, FindingOwner.platform);
-      expect(byId['F-01']?.single.severity, FindingSeverity.warn);
+      expect(byId['CH-HOST-01']?.single.owner, FindingOwner.platform);
+      expect(byId['CH-HOST-01']?.single.severity, FindingSeverity.warn);
+      expect(byId['F-01'], isNull);
+      expect(byId['F-02'], isNull);
+      expect(byId['F-03'], isNull);
+      expect(byId['F-07'], isNull);
       expect(byId['HD-01']?.single.owner, FindingOwner.platform);
       expect(byId['A11Y-HTML-01']?.single.owner, FindingOwner.app);
       expect(byId['A11Y-HTML-02']?.single.owner, FindingOwner.app);
@@ -478,6 +491,7 @@ _flutter.buildConfig = {
               '</body></html>',
             );
           } else {
+            req.response.headers.removeAll('cache-control');
             req.response.statusCode = 404;
           }
           await req.response.close();
@@ -491,6 +505,8 @@ _flutter.buildConfig = {
         for (final f in report.findings) f.id: f,
       };
       expect(report.hasFailures, isTrue);
+      expect(report.cachingPosture, CachingPosture.broken);
+      expect(byId['CH-HOST-01']?.owner, FindingOwner.platform);
       expect(byId['F-02']?.severity, FindingSeverity.fail);
       expect(byId['F-02']?.owner, FindingOwner.app);
       expect(byId['A11Y-HTML-01']?.owner, FindingOwner.app);

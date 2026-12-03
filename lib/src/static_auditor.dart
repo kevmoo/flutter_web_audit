@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'build_config_parser.dart';
+import 'caching_scale.dart';
 import 'findings.dart';
 import 'http_fetcher.dart';
 import 'url_checker.dart';
@@ -163,12 +164,13 @@ class StaticAuditor {
       findings: findings,
     );
 
-    _translateUrlCheckFindings(
-      checkReport: checkReport,
-      usesContentHash: usesContentHash,
-      payloadSizes: payloadSizes,
-      findings: findings,
-    );
+    final cachingGrade =
+        CachingHeaderGrader(strictContentHash: strictContentHash).grade(
+          checkReport: checkReport,
+          usesContentHash: usesContentHash,
+          compressedPaths: _compressedArtifactPaths(payloadSizes),
+        );
+    findings.addAll(cachingGrade.findings);
     _recordBuildAndHeaderFindings(parsed.summary, headers, findings);
     _recordHtmlMetadataFindings(landingResp.body, parsed.summary, findings);
 
@@ -200,6 +202,7 @@ class StaticAuditor {
           : null,
       buildConfig: parsed.summary,
       headers: headers,
+      cachingPosture: cachingGrade.posture,
       payloadSizes: payloadSizes,
       wasmInspection: wasmInspection,
       fontAudit: fontAudit,
@@ -365,67 +368,6 @@ class StaticAuditor {
     ).analyze();
   }
 
-  void _translateUrlCheckFindings({
-    required CheckReport checkReport,
-    required bool usesContentHash,
-    required List<PayloadSizeEntry> payloadSizes,
-    required List<AuditFinding> findings,
-  }) {
-    if (!usesContentHash) {
-      findings.add(
-        _buildUnhashedAdvisory(detectedPlatform: checkReport.detectedPlatform),
-      );
-    }
-    final compressedPaths = _compressedArtifactPaths(payloadSizes);
-    final collected = _collectCacheFindings(
-      checkFindings: checkReport.findings,
-      detectedPlatform: checkReport.detectedPlatform,
-      usesContentHash: usesContentHash,
-      compressedPaths: compressedPaths,
-      findings: findings,
-    );
-    _appendGroupedCacheFindings(
-      collected.grouped,
-      detectedPlatform: checkReport.detectedPlatform,
-      findings: findings,
-    );
-    if (collected.okCount > 0 && !checkReport.hasFailures) {
-      findings.add(
-        AuditFinding(
-          id: 'CH-OK',
-          severity: FindingSeverity.ok,
-          owner: FindingOwner.app,
-          category: 'caching',
-          title: 'HTTP caching checks passed',
-          detail:
-              '${collected.okCount} caching/MIME/compression probes passed.',
-        ),
-      );
-    }
-  }
-
-  AuditFinding _buildUnhashedAdvisory({
-    HostPlatform detectedPlatform = HostPlatform.generic,
-  }) {
-    final isGitHubPages = detectedPlatform == HostPlatform.githubPages;
-    return AuditFinding(
-      id: 'CH-01',
-      severity: strictContentHash ? FindingSeverity.fail : FindingSeverity.info,
-      owner: FindingOwner.app,
-      category: 'caching',
-      title: 'Build does not use --web-content-hash',
-      detail:
-          'Entrypoints use unhashed filenames without precache_manifest.json.',
-      remediation: isGitHubPages
-          ? 'Build with "flutter build web --wasm --web-content-hash" to '
-                'prevent cross-file version skew during GitHub Pages\' '
-                '10-minute cache window (migrate hosting for 1-year immutable '
-                'caching).'
-          : 'Build with "flutter build web --wasm --web-content-hash" for '
-                'immutable 1-year asset caching.',
-    );
-  }
-
   static Set<String> _compressedArtifactPaths(
     List<PayloadSizeEntry> payloadSizes,
   ) => <String>{
@@ -434,133 +376,6 @@ class StaticAuditor {
           entry.gzipWireBytes != null)
         entry.path,
   };
-
-  ({Map<(String, FindingSeverity), List<CheckFinding>> grouped, int okCount})
-  _collectCacheFindings({
-    required List<CheckFinding> checkFindings,
-    required HostPlatform detectedPlatform,
-    required bool usesContentHash,
-    required Set<String> compressedPaths,
-    required List<AuditFinding> findings,
-  }) {
-    final grouped = <(String, FindingSeverity), List<CheckFinding>>{};
-    var okCount = 0;
-    for (final f in checkFindings) {
-      if (f.severity == Severity.ok) {
-        okCount++;
-        if (f.ruleId == 'W-01') {
-          findings.add(_toAuditFinding(f, FindingSeverity.ok));
-        }
-        continue;
-      }
-      if (f.ruleId == 'C-01' && compressedPaths.contains(f.path)) continue;
-      final sev = _resolveCacheFindingSeverity(
-        f,
-        detectedPlatform: detectedPlatform,
-        usesContentHash: usesContentHash,
-      );
-      grouped.putIfAbsent((f.ruleId, sev), () => <CheckFinding>[]).add(f);
-    }
-    return (grouped: grouped, okCount: okCount);
-  }
-
-  static const Set<String> _hostLockedCacheRules = <String>{
-    'F-01',
-    'F-02',
-    'F-03',
-    'F-04',
-    'F-07',
-  };
-
-  static bool _isGitHubPagesHostLockedCacheFinding(
-    HostPlatform platform,
-    CheckFinding finding,
-  ) {
-    if (platform != HostPlatform.githubPages) return false;
-    if (!_hostLockedCacheRules.contains(finding.ruleId)) return false;
-    return !finding.message.startsWith('Returned HTTP ');
-  }
-
-  static const String _githubPagesCacheRemediation =
-      'GitHub Pages enforces a fixed Cache-Control: max-age=600 TTL across '
-      'all files and forbids custom cache headers; migrate to Firebase '
-      'Hosting, Cloudflare Pages, Netlify, or Vercel for custom Cache-Control '
-      'rules.';
-
-  static void _appendGroupedCacheFindings(
-    Map<(String, FindingSeverity), List<CheckFinding>> grouped, {
-    required HostPlatform detectedPlatform,
-    required List<AuditFinding> findings,
-  }) {
-    for (final entry in grouped.entries) {
-      final (ruleId, severity) = entry.key;
-      final group = entry.value;
-      final isHostLocked = group.every(
-        (CheckFinding f) =>
-            _isGitHubPagesHostLockedCacheFinding(detectedPlatform, f),
-      );
-      final owner = isHostLocked ? FindingOwner.platform : FindingOwner.app;
-      final remediation = isHostLocked ? _githubPagesCacheRemediation : null;
-      if (group.length == 1) {
-        findings.add(
-          _toAuditFinding(
-            group.first,
-            severity,
-            owner: owner,
-            remediation: remediation,
-          ),
-        );
-        continue;
-      }
-      final paths = group.map((CheckFinding f) => f.path).toSet().toList();
-      findings.add(
-        AuditFinding(
-          id: ruleId,
-          severity: severity,
-          owner: owner,
-          category: 'caching',
-          title: '$ruleId (${paths.length} paths)',
-          detail: '${paths.join(', ')}: ${group.first.message}',
-          remediation: remediation,
-        ),
-      );
-    }
-  }
-
-  FindingSeverity _resolveCacheFindingSeverity(
-    CheckFinding finding, {
-    required HostPlatform detectedPlatform,
-    required bool usesContentHash,
-  }) {
-    if (_isGitHubPagesHostLockedCacheFinding(detectedPlatform, finding)) {
-      return FindingSeverity.warn;
-    }
-    if (finding.severity == Severity.warn) return FindingSeverity.warn;
-    if (usesContentHash || strictContentHash) return FindingSeverity.fail;
-    final isImmutablePoison = finding.message.toLowerCase().contains(
-      'immutable',
-    );
-    if (isImmutablePoison) return FindingSeverity.fail;
-    const advisoryWhenUnhashed = <String>{'F-03', 'F-06', 'F-07'};
-    return advisoryWhenUnhashed.contains(finding.ruleId)
-        ? FindingSeverity.warn
-        : FindingSeverity.fail;
-  }
-
-  static AuditFinding _toAuditFinding(
-    CheckFinding finding,
-    FindingSeverity severity, {
-    FindingOwner owner = FindingOwner.app,
-    String? remediation,
-  }) => AuditFinding(
-    id: finding.ruleId,
-    severity: severity,
-    owner: owner,
-    category: 'caching',
-    title: '${finding.ruleId} (${finding.path})',
-    detail: finding.message,
-    remediation: remediation,
-  );
 
   static void _recordBuildAndHeaderFindings(
     BuildConfigSummary config,

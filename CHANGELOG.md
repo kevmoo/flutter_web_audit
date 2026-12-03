@@ -1,5 +1,9 @@
 ## 0.0.2-wip
 
+- Add a four-level HTTP caching header posture (`CachingPosture`: `optimal`,
+  `optimizable`, `suboptimal`, `broken`) and `CachingHeaderGrader` to Tier 0
+  `static` and `audit` reports, collapsing host-locked GitHub Pages
+  `max-age=600` TTLs into a single `CH-HOST-01` platform finding.
 - Add the `probe` Tier 1 Chrome CDP command (`flutter_web_audit probe`,
   supporting `--json`, `--warm`, `--a11y-focus`, `--viewport`,
   `--chrome-binary`, `--allow-private-ips`, and `--timeout`) for live cold/warm
