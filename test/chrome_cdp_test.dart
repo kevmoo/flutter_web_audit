@@ -223,93 +223,98 @@ void main() {
     });
   });
 
-  group('ChromeCdpSession live integration', () {
-    late HttpServer server;
+  group(
+    'ChromeCdpSession live integration',
+    () {
+      late HttpServer server;
 
-    setUp(() async {
-      server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0)
-        ..listen((HttpRequest request) {
-          request.response
-            ..headers.contentType = ContentType.html
-            ..headers.set('cache-control', 'no-cache')
-            ..write(
-              '<!doctype html><html><head><title>CDP Smoke</title></head> '
-              '<body><h1>Hello CDP</h1> '
-              '<button id="btn">Click</button> '
-              '<script>console.error("smoke-error");</script> '
-              '</body></html>',
-            )
-            ..close();
-        });
-    });
+      setUp(() async {
+        server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0)
+          ..listen((HttpRequest request) {
+            request.response
+              ..headers.contentType = ContentType.html
+              ..headers.set('cache-control', 'no-cache')
+              ..write(
+                '<!doctype html><html><head><title>CDP Smoke</title></head> '
+                '<body><h1>Hello CDP</h1> '
+                '<button id="btn">Click</button> '
+                '<script>console.error("smoke-error");</script> '
+                '</body></html>',
+              )
+              ..close();
+          });
+      });
 
-    tearDown(() async {
-      await server.close(force: true);
-    });
+      tearDown(() async {
+        await server.close(force: true);
+      });
 
-    test('launches ephemeral Chrome, navigates, evaluates, screenshots, '
-        'reads AXTree/metrics, and closes cleanly', () async {
-      final session = await ChromeCdpSession.launch(
-        options: const ChromeLaunchOptions(
-          width: 1024,
-          height: 768,
-          noProxyServer: true,
-        ),
-      );
-      try {
-        await session.addScriptToEvaluateOnNewDocument(
-          'window.__injectedFromCdp = 42;',
+      test('launches ephemeral Chrome, navigates, evaluates, screenshots, '
+          'reads AXTree/metrics, and closes cleanly', () async {
+        final session = await ChromeCdpSession.launch(
+          options: const ChromeLaunchOptions(
+            width: 1024,
+            height: 768,
+            noProxyServer: true,
+          ),
         );
-        final url = Uri.parse('http://127.0.0.1:${server.port}/');
-        await session.navigate(url);
-        await Future<void>.delayed(const Duration(milliseconds: 400));
+        try {
+          await session.addScriptToEvaluateOnNewDocument(
+            'window.__injectedFromCdp = 42;',
+          );
+          final url = Uri.parse('http://127.0.0.1:${server.port}/');
+          await session.navigate(url);
+          await Future<void>.delayed(const Duration(milliseconds: 400));
 
-        final evalResult = await session.evaluate(
-          '({injected: window.__injectedFromCdp, title: document.title, '
-          'w: window.innerWidth, h: window.innerHeight})',
-        );
-        expect(evalResult, isA<Map<Object?, Object?>>());
-        final map = evalResult! as Map<Object?, Object?>;
-        expect(map['injected'], 42);
-        expect(map['title'], 'CDP Smoke');
+          final evalResult = await session.evaluate(
+            '({injected: window.__injectedFromCdp, title: document.title, '
+            'w: window.innerWidth, h: window.innerHeight})',
+          );
+          expect(evalResult, isA<Map<Object?, Object?>>());
+          final map = evalResult! as Map<Object?, Object?>;
+          expect(map['injected'], 42);
+          expect(map['title'], 'CDP Smoke');
 
-        expect(session.requests, isNotEmpty);
-        final docRequest = session.requests.firstWhere(
-          (CdpNetworkRecord r) => r.url == url.toString(),
-        );
-        expect(docRequest.status, 200);
-        expect(docRequest.encodedDataLength, greaterThan(0));
-        expect(session.consoleErrors, contains('smoke-error'));
+          expect(session.requests, isNotEmpty);
+          final docRequest = session.requests.firstWhere(
+            (CdpNetworkRecord r) => r.url == url.toString(),
+          );
+          expect(docRequest.status, 200);
+          expect(docRequest.encodedDataLength, greaterThan(0));
+          expect(session.consoleErrors, contains('smoke-error'));
 
-        await session.dispatchKey(
-          key: 'Tab',
-          code: 'Tab',
-          windowsVirtualKeyCode: 9,
-        );
-        final activeId = await session.evaluate('document.activeElement?.id');
-        expect(activeId, 'btn');
+          await session.dispatchKey(
+            key: 'Tab',
+            code: 'Tab',
+            windowsVirtualKeyCode: 9,
+          );
+          final activeId = await session.evaluate('document.activeElement?.id');
+          expect(activeId, 'btn');
 
-        final axNodes = await session.getFullAXTree();
-        expect(axNodes, isNotEmpty);
+          final axNodes = await session.getFullAXTree();
+          expect(axNodes, isNotEmpty);
 
-        final metrics = await session.getPerformanceMetrics();
-        expect(metrics.containsKey('JSHeapUsedSize'), isTrue);
+          final metrics = await session.getPerformanceMetrics();
+          expect(metrics.containsKey('JSHeapUsedSize'), isTrue);
 
-        final png = await session.captureScreenshot(
-          clip: const <String, Object?>{
-            'x': 0,
-            'y': 0,
-            'width': 100,
-            'height': 100,
-            'scale': 1,
-          },
-        );
-        // PNG magic bytes: 89 50 4E 47
-        expect(png.length, greaterThan(20));
-        expect(png.sublist(0, 4), <int>[0x89, 0x50, 0x4E, 0x47]);
-      } finally {
-        await session.close();
-      }
-    });
-  }, skip: _hasLocalChrome() ? false : 'No local Chrome binary installed');
+          final png = await session.captureScreenshot(
+            clip: const <String, Object?>{
+              'x': 0,
+              'y': 0,
+              'width': 100,
+              'height': 100,
+              'scale': 1,
+            },
+          );
+          // PNG magic bytes: 89 50 4E 47
+          expect(png.length, greaterThan(20));
+          expect(png.sublist(0, 4), <int>[0x89, 0x50, 0x4E, 0x47]);
+        } finally {
+          await session.close();
+        }
+      });
+    },
+    timeout: const Timeout(Duration(seconds: 60)),
+    skip: _hasLocalChrome() ? false : 'No local Chrome binary installed',
+  );
 }

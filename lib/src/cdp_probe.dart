@@ -936,6 +936,15 @@ class CdpProbe {
     }
   }
 
+  /// Minimum startup budget granted to cold headless Chrome launches so short
+  /// page-readiness timeouts do not starve browser startup on busy hosts.
+  static const Duration minChromeStartupTimeout = Duration(seconds: 30);
+
+  /// Returns the startup timeout for launching Chrome, floored at
+  /// [minChromeStartupTimeout].
+  static Duration effectiveChromeStartupTimeout(Duration timeout) =>
+      timeout > minChromeStartupTimeout ? timeout : minChromeStartupTimeout;
+
   ChromeLaunchOptions _buildLaunchOptions(
     Uri targetUrl, {
     Directory? userDataDir,
@@ -949,7 +958,7 @@ class CdpProbe {
       noSandbox: options.noSandbox,
       extraFlags: options.extraChromeFlags,
       chromeBinary: options.chromeBinary,
-      startupTimeout: options.timeout,
+      startupTimeout: effectiveChromeStartupTimeout(options.timeout),
     );
   }
 

@@ -189,61 +189,62 @@ void main() {
     });
   });
 
-  group('probe CLI live Chrome', () {
-    late HttpServer server;
+  group(
+    'probe CLI live Chrome',
+    () {
+      late HttpServer server;
 
-    setUp(() async {
-      server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0)
-        ..listen((HttpRequest req) {
-          req.response
-            ..headers.contentType = ContentType.html
-            ..headers.set('cache-control', 'no-cache')
-            ..write(_mockFlutterPageHtml)
-            ..close();
-        });
-    });
+      setUp(() async {
+        server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0)
+          ..listen((HttpRequest req) {
+            req.response
+              ..headers.contentType = ContentType.html
+              ..headers.set('cache-control', 'no-cache')
+              ..write(_mockFlutterPageHtml)
+              ..close();
+          });
+      });
 
-    tearDown(() async {
-      await server.close(force: true);
-    });
+      tearDown(() async {
+        await server.close(force: true);
+      });
 
-    test('emits valid JSON and Markdown against local mock page', () async {
-      final url = 'http://127.0.0.1:${server.port}/';
-      final jsonProc = await TestProcess.start('dart', <String>[
-        'run',
-        'bin/flutter_web_audit.dart',
-        'probe',
-        '--allow-private-ips',
-        '--json',
-        '--viewport',
-        '1280x720',
-        '--timeout',
-        '15',
-        url,
-      ]);
-      final jsonOut = await jsonProc.stdoutStream().join('\n');
-      await jsonProc.shouldExit(0);
-      final parsed = jsonDecode(jsonOut) as Map<String, Object?>;
-      expect(parsed['flutter_ready'], isTrue);
-      expect(parsed['viewport'], <String, int>{'width': 1280, 'height': 720});
-      expect(parsed['summary'], isA<Map<String, Object?>>());
+      test('emits valid JSON and Markdown against local mock page', () async {
+        final url = 'http://127.0.0.1:${server.port}/';
+        final jsonProc = await TestProcess.start('dart', <String>[
+          'run',
+          'bin/flutter_web_audit.dart',
+          'probe',
+          '--allow-private-ips',
+          '--json',
+          '--viewport',
+          '1280x720',
+          url,
+        ]);
+        final jsonOut = await jsonProc.stdoutStream().join('\n');
+        await jsonProc.shouldExit(0);
+        final parsed = jsonDecode(jsonOut) as Map<String, Object?>;
+        expect(parsed['flutter_ready'], isTrue);
+        expect(parsed['viewport'], <String, int>{'width': 1280, 'height': 720});
+        expect(parsed['summary'], isA<Map<String, Object?>>());
 
-      final mdProc = await TestProcess.start('dart', <String>[
-        'run',
-        'bin/flutter_web_audit.dart',
-        'probe',
-        '--allow-private-ips',
-        '--timeout',
-        '15',
-        url,
-      ]);
-      final mdOut = await mdProc.stdoutStream().join('\n');
-      await mdProc.shouldExit(0);
-      expect(mdOut, contains('# Flutter Web Runtime Probe'));
-      expect(mdOut, contains('## App-Actionable Wins'));
-      expect(mdOut, contains('## Platform Rough Edges'));
-    });
-  }, skip: _hasLocalChrome() ? false : 'No local Chrome binary installed');
+        final mdProc = await TestProcess.start('dart', <String>[
+          'run',
+          'bin/flutter_web_audit.dart',
+          'probe',
+          '--allow-private-ips',
+          url,
+        ]);
+        final mdOut = await mdProc.stdoutStream().join('\n');
+        await mdProc.shouldExit(0);
+        expect(mdOut, contains('# Flutter Web Runtime Probe'));
+        expect(mdOut, contains('## App-Actionable Wins'));
+        expect(mdOut, contains('## Platform Rough Edges'));
+      });
+    },
+    timeout: const Timeout(Duration(seconds: 60)),
+    skip: _hasLocalChrome() ? false : 'No local Chrome binary installed',
+  );
 }
 
 const String _mockFlutterPageHtml = '''

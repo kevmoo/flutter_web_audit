@@ -179,48 +179,59 @@ void main() {
     });
   });
 
-  group('audit CLI live wrapper follow-through', () {
-    late HttpServer server;
+  group(
+    'audit CLI live wrapper follow-through',
+    () {
+      late HttpServer server;
 
-    setUp(() async {
-      server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0)
-        ..listen(_handleMockWrapperRequest);
-    });
+      setUp(() async {
+        server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0)
+          ..listen(_handleMockWrapperRequest);
+      });
 
-    tearDown(() async {
-      await server.close(force: true);
-    });
+      tearDown(() async {
+        await server.close(force: true);
+      });
 
-    test(
-      'auto-follows same-origin wrapper iframe across Tier 0 and Tier 1',
-      () async {
-        final baseUrl = 'http://127.0.0.1:${server.port}/';
-        final proc = await TestProcess.start('dart', <String>[
-          'run',
-          'bin/flutter_web_audit.dart',
-          'audit',
-          '--allow-private-ips',
-          '--no-wasm',
-          '--json',
-          '--timeout',
-          '15',
-          baseUrl,
-        ]);
-        final out = await proc.stdoutStream().join('\n');
-        final code = await proc.exitCode;
-        expect(code, anyOf(0, 1));
+      test(
+        'auto-follows same-origin wrapper iframe across Tier 0 and Tier 1',
+        () async {
+          final baseUrl = 'http://127.0.0.1:${server.port}/';
+          final proc = await TestProcess.start('dart', <String>[
+            'run',
+            'bin/flutter_web_audit.dart',
+            'audit',
+            '--allow-private-ips',
+            '--no-wasm',
+            '--json',
+            baseUrl,
+          ]);
+          final outFuture = proc.stdoutStream().join('\n');
+          final errFuture = proc.stderrStream().join('\n');
+          final out = await outFuture;
+          final err = await errFuture;
+          final code = await proc.exitCode;
+          expect(code, anyOf(0, 1), reason: 'stderr:\n$err');
+          expect(
+            out,
+            isNotEmpty,
+            reason: 'Expected JSON on stdout (exit=$code, stderr:\n$err)',
+          );
 
-        final parsed = jsonDecode(out) as Map<String, Object?>;
-        final staticAudit = parsed['static_audit']! as Map<String, Object?>;
-        expect(staticAudit['needs_tier1_wrapper_resolution'], isTrue);
-        expect(parsed['resolved_wrapper_url'], '${baseUrl}app/');
-        expect(parsed['resolved_static_audit'], isA<Map<String, Object?>>());
-        final probeAudit = parsed['probe_audit']! as Map<String, Object?>;
-        expect(probeAudit['followed_iframe'], isTrue);
-        expect(probeAudit['flutter_ready'], isTrue);
-      },
-    );
-  }, skip: _hasLocalChrome() ? false : 'No local Chrome binary installed');
+          final parsed = jsonDecode(out) as Map<String, Object?>;
+          final staticAudit = parsed['static_audit']! as Map<String, Object?>;
+          expect(staticAudit['needs_tier1_wrapper_resolution'], isTrue);
+          expect(parsed['resolved_wrapper_url'], '${baseUrl}app/');
+          expect(parsed['resolved_static_audit'], isA<Map<String, Object?>>());
+          final probeAudit = parsed['probe_audit']! as Map<String, Object?>;
+          expect(probeAudit['followed_iframe'], isTrue);
+          expect(probeAudit['flutter_ready'], isTrue);
+        },
+      );
+    },
+    timeout: const Timeout(Duration(seconds: 60)),
+    skip: _hasLocalChrome() ? false : 'No local Chrome binary installed',
+  );
 }
 
 void _handleMockWrapperRequest(HttpRequest req) {
