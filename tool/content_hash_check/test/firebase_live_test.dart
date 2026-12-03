@@ -135,18 +135,18 @@ void main() {
               reason: report.findings.map((f) => f.toString()).join('\n'),
             );
 
-            for (final String ruleId in <String>[
-              'F-01',
-              'F-02',
-              'F-03',
-              'F-04',
-              'F-05',
-              'F-06',
-              'W-01',
-              'M-01',
-              'M-02',
-              'C-01',
-              'R-02',
+            for (final FindingId ruleId in <FindingId>[
+              FindingId.indexCacheHeader,
+              FindingId.bootstrapCacheHeader,
+              FindingId.hashedAssetCacheHeader,
+              FindingId.hashedManifestCacheHeader,
+              FindingId.spaRewritePoisoning,
+              FindingId.negativeCache404,
+              FindingId.wasmBuildTarget,
+              FindingId.wasmMimeType,
+              FindingId.javascriptMimeType,
+              FindingId.payloadCompression,
+              FindingId.conditionalRevalidation304,
             ]) {
               expect(
                 report.findings.any(
@@ -155,7 +155,8 @@ void main() {
                 ),
                 isTrue,
                 reason:
-                    'Expected $ruleId to be Severity.ok against live Firebase Hosting preview channel',
+                    'Expected ${ruleId.code} to be Severity.ok against live '
+                    'Firebase Hosting preview channel',
               );
             }
           } finally {

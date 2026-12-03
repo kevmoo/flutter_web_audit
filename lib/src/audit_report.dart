@@ -27,19 +27,17 @@ class AuditReport {
 
   /// All findings combined across Tier 0 and Tier 1.
   ///
-  /// When Tier 1 confirms Skwasm is running single-threaded (`PR-RT-01`), the
-  /// static header-only duplicate (`HD-01`) is omitted from the merged list
-  /// while remaining intact under `static_audit`.
+  /// Any static finding superseded by a Tier 1 runtime finding (via
+  /// [FindingId.supersedes]) is omitted from the merged list while remaining
+  /// intact under `static_audit`.
   List<AuditFinding> get findings {
-    final suppressStaticHd01 = probeReport.findings.any(
-      (AuditFinding f) => f.id == 'PR-RT-01',
-    );
+    final suppressed = <FindingId>{
+      for (final f in probeReport.findings) ...f.id.supersedes,
+    };
+    bool keep(AuditFinding f) => !suppressed.contains(f.id);
     return <AuditFinding>[
-      for (final f in staticReport.findings)
-        if (!suppressStaticHd01 || f.id != 'HD-01') f,
-      if (resolvedStaticReport != null)
-        for (final f in resolvedStaticReport!.findings)
-          if (!suppressStaticHd01 || f.id != 'HD-01') f,
+      ...staticReport.findings.where(keep),
+      ...?resolvedStaticReport?.findings.where(keep),
       ...probeReport.findings,
     ];
   }

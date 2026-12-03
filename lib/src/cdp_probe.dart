@@ -1621,10 +1621,9 @@ class CdpProbe {
     if (detectedIframeUrl == null) return;
     findings.add(
       AuditFinding(
-        id: 'PR-WR-01',
+        id: FindingId.probeWrapperResolved,
         severity: FindingSeverity.info,
         owner: FindingOwner.app,
-        category: 'wrapper',
         title: followedIframe
             ? 'Resolved and probed embedded Flutter iframe'
             : 'Embedded iframe detected without top-level Flutter view',
@@ -1652,10 +1651,9 @@ class CdpProbe {
     if (!flutterReady && (detectedIframeUrl == null || followedIframe)) {
       findings.add(
         const AuditFinding(
-          id: 'PR-BOOT-01',
+          id: FindingId.probeFlutterBootTimeout,
           severity: FindingSeverity.fail,
           owner: FindingOwner.app,
-          category: 'boot',
           title: 'Flutter view did not mount before timeout',
           detail:
               'Neither <flutter-view>, <flt-glass-pane>, '
@@ -1673,10 +1671,9 @@ class CdpProbe {
     if (coldBoot.consoleErrorCount > 0) {
       findings.add(
         AuditFinding(
-          id: 'PR-BOOT-04',
+          id: FindingId.probeConsoleErrors,
           severity: FindingSeverity.warn,
           owner: FindingOwner.app,
-          category: 'runtime',
           title: 'Console errors during cold boot',
           detail:
               '${coldBoot.consoleErrorCount} console/uncaught error(s) '
@@ -1690,10 +1687,9 @@ class CdpProbe {
     if (coldBoot.failedRequestCount > 0) {
       findings.add(
         AuditFinding(
-          id: 'PR-BOOT-05',
+          id: FindingId.probeFailedRequests,
           severity: FindingSeverity.warn,
           owner: FindingOwner.app,
-          category: 'network',
           title: 'Failed network requests during cold boot',
           detail:
               '${coldBoot.failedRequestCount} network request(s) failed '
@@ -1718,10 +1714,9 @@ class CdpProbe {
           : '';
       findings.add(
         AuditFinding(
-          id: 'PR-BOOT-03',
+          id: FindingId.probeSoftwareWebGl,
           severity: FindingSeverity.info,
           owner: FindingOwner.platform,
-          category: 'runtime',
           title:
               'Software WebGL renderer active; long-task warnings suppressed',
           detail:
@@ -1738,10 +1733,9 @@ class CdpProbe {
         coldBoot.maxLongTaskMs >= 200 || coldBoot.totalLongTaskMs >= 500;
     findings.add(
       AuditFinding(
-        id: 'PR-BOOT-02',
+        id: FindingId.probeMainThreadLongTasks,
         severity: severe ? FindingSeverity.warn : FindingSeverity.info,
         owner: FindingOwner.app,
-        category: 'performance',
         title: 'Main-thread long tasks (>50ms) during cold boot',
         detail:
             'Observed ${coldBoot.longTaskCount} long task(s) totaling '
@@ -1762,10 +1756,9 @@ class CdpProbe {
     if (runtime.renderer == 'skwasm' && !runtime.crossOriginIsolated) {
       findings.add(
         AuditFinding(
-          id: 'PR-RT-01',
+          id: FindingId.probeSkwasmSingleThreaded,
           severity: FindingSeverity.warn,
           owner: isGitHubPages ? FindingOwner.platform : FindingOwner.app,
-          category: 'runtime',
           title: 'Skwasm running single-threaded (not crossOriginIsolated)',
           detail:
               'window.crossOriginIsolated is false; Skwasm cannot spawn '
@@ -1801,10 +1794,9 @@ class CdpProbe {
     if (fontDuplicates.isNotEmpty) {
       findings.add(
         AuditFinding(
-          id: 'PR-NET-01',
+          id: FindingId.probeDuplicateFontFetches,
           severity: FindingSeverity.warn,
           owner: FindingOwner.app,
-          category: 'fonts',
           title: 'Duplicate font fetches on cold boot',
           detail:
               '${fontDuplicates.length} font URL(s) fetched multiple times '
@@ -1819,10 +1811,9 @@ class CdpProbe {
     if (otherDuplicates.isNotEmpty) {
       findings.add(
         AuditFinding(
-          id: 'PR-NET-02',
+          id: FindingId.probeDuplicateAssetFetches,
           severity: FindingSeverity.warn,
           owner: FindingOwner.app,
-          category: 'network',
           title: 'Duplicate static asset fetches on cold boot',
           detail:
               '${otherDuplicates.length} asset URL(s) fetched multiple times '
@@ -1859,10 +1850,9 @@ class CdpProbe {
               'heavy non-critical assets past initial boot.';
     findings.add(
       AuditFinding(
-        id: 'PR-NET-03',
+        id: FindingId.probeLargeNonCodeAssets,
         severity: FindingSeverity.warn,
         owner: FindingOwner.app,
-        category: 'network',
         title: 'Large non-code asset(s) fetched on cold boot',
         detail:
             '${offenders.length} non-code asset(s) transferred $totalBytes '
@@ -1905,10 +1895,9 @@ class CdpProbe {
     if (excessiveRevalidations) {
       findings.add(
         AuditFinding(
-          id: 'PR-CH-01',
+          id: FindingId.probeExcessive304Revalidations,
           severity: FindingSeverity.warn,
           owner: FindingOwner.app,
-          category: 'caching',
           title: 'Excessive HTTP 304 revalidations on warm reload',
           detail:
               'Warm reload triggered ${warm.revalidated304Count} HTTP 304 '
@@ -1928,10 +1917,9 @@ class CdpProbe {
     if (uncachedWarm) {
       findings.add(
         AuditFinding(
-          id: 'PR-CH-02',
+          id: FindingId.probeUncachedWarmPayloads,
           severity: FindingSeverity.warn,
           owner: FindingOwner.app,
-          category: 'caching',
           title: 'Warm reload re-downloaded core payloads over the network',
           detail:
               'Warm reload transferred ${warm.warmWireBytes} wire bytes vs. '
@@ -1953,10 +1941,9 @@ class CdpProbe {
           : '';
       findings.add(
         AuditFinding(
-          id: 'PR-CH-OK',
+          id: FindingId.probeWarmCacheOk,
           severity: FindingSeverity.ok,
           owner: FindingOwner.app,
-          category: 'caching',
           title: 'Warm reload served assets efficiently from disk cache',
           detail:
               'Wire bytes dropped from ${warm.coldWireBytes} to '
@@ -1979,10 +1966,9 @@ class CdpProbe {
           .join(', ');
       findings.add(
         AuditFinding(
-          id: 'PR-A11Y-02',
+          id: FindingId.probeStutteredA11yLabels,
           severity: FindingSeverity.warn,
           owner: FindingOwner.app,
-          category: 'a11y',
           title: 'Stuttered duplicate accessibility labels detected',
           detail:
               'Found ${a11y.stutteredLabels.length} duplicated label(s): '
@@ -1998,10 +1984,9 @@ class CdpProbe {
       final sampleInputs = a11y.unlabeledInputs.take(4).join(', ');
       findings.add(
         AuditFinding(
-          id: 'PR-A11Y-03',
+          id: FindingId.probeUnlabeledInputs,
           severity: FindingSeverity.warn,
           owner: FindingOwner.app,
-          category: 'a11y',
           title: 'Unlabeled input/textarea control(s) (WCAG 4.1.2)',
           detail:
               'Found ${a11y.unlabeledInputCount} editable control(s) missing '
@@ -2018,10 +2003,9 @@ class CdpProbe {
     if (populatedTree && a11y.missingStructuralRoles.contains('heading')) {
       findings.add(
         AuditFinding(
-          id: 'PR-A11Y-04',
+          id: FindingId.probeMissingHeadingRole,
           severity: FindingSeverity.warn,
           owner: FindingOwner.app,
-          category: 'a11y',
           title: 'Missing heading role in accessibility tree',
           detail:
               'Populated semantics tree (${a11y.domSemanticsNodeCount} DOM / '
@@ -2039,10 +2023,9 @@ class CdpProbe {
     if (a11y.hasRootWrappingMenubar) {
       findings.add(
         const AuditFinding(
-          id: 'PR-A11Y-05',
+          id: FindingId.probeRootWrappingMenubar,
           severity: FindingSeverity.warn,
           owner: FindingOwner.app,
-          category: 'a11y',
           title: 'Root-wrapping role="menubar" encloses page content',
           detail:
               'A top-level role="menubar" container wraps primary page '
@@ -2074,10 +2057,9 @@ class CdpProbe {
     );
     findings.add(
       AuditFinding(
-        id: 'PR-A11Y-10',
+        id: FindingId.probeUnlabeledInteractive,
         severity: FindingSeverity.warn,
         owner: FindingOwner.app,
-        category: 'a11y',
         title: 'Unlabeled focusable interactive control(s) (WCAG 4.1.2)',
         detail:
             'Found ${a11y.unlabeledInteractiveCount} focusable interactive '
@@ -2107,10 +2089,9 @@ class CdpProbe {
         : '';
     findings.add(
       AuditFinding(
-        id: 'PR-A11Y-11',
+        id: FindingId.probeSmallHitTarget,
         severity: FindingSeverity.warn,
         owner: FindingOwner.app,
-        category: 'a11y',
         title: 'Focusable target(s) smaller than 24x24px (WCAG 2.5.8)',
         detail:
             'Found ${a11y.smallHitTargetCount} focusable control(s) below '
@@ -2131,10 +2112,9 @@ class CdpProbe {
       final sample = a11y.offscreenImeInputs.first;
       findings.add(
         AuditFinding(
-          id: 'PR-IME-01',
+          id: FindingId.probeOffscreenImeTrap,
           severity: FindingSeverity.warn,
           owner: FindingOwner.app,
-          category: 'ime',
           title: 'Off-screen <flt-text-editing-host> IME trap detected',
           detail:
               '${a11y.offscreenImeInputs.length} editing input(s) inside '
@@ -2151,10 +2131,9 @@ class CdpProbe {
     if (a11y.keyboardTrapDetected) {
       findings.add(
         AuditFinding(
-          id: 'PR-A11Y-01',
+          id: FindingId.probeKeyboardFocusTrap,
           severity: FindingSeverity.fail,
           owner: FindingOwner.app,
-          category: 'a11y',
           title: 'Keyboard focus trap detected (WCAG 2.1.2)',
           detail:
               'Repeated Tab, Shift+Tab, and Escape key presses could not '
@@ -2169,10 +2148,9 @@ class CdpProbe {
     if (a11y.silentReparentBlurCount > 0) {
       findings.add(
         AuditFinding(
-          id: 'PR-A11Y-06',
+          id: FindingId.probeSilentReparentBlur,
           severity: FindingSeverity.warn,
           owner: FindingOwner.platform,
-          category: 'a11y',
           title: 'Silent DOM reparenting focus loss (WCAG 2.4.3)',
           detail:
               'Detected ${a11y.silentReparentBlurCount} silent focus drop(s) '
@@ -2201,10 +2179,9 @@ class CdpProbe {
       if (a11y.focusContrastSamples.isNotEmpty) {
         findings.add(
           AuditFinding(
-            id: 'PR-A11Y-09',
+            id: FindingId.probeFocusSamplingSkipped,
             severity: FindingSeverity.info,
             owner: FindingOwner.app,
-            category: 'a11y',
             title: 'Focus contrast sampling skipped for all sampled controls',
             detail:
                 '${a11y.focusContrastSamples.length} focusable control(s) '
@@ -2232,10 +2209,9 @@ class CdpProbe {
             ..sort();
       findings.add(
         AuditFinding(
-          id: 'PR-A11Y-07',
+          id: FindingId.probeM3FocusContrastCeiling,
           severity: FindingSeverity.warn,
           owner: FindingOwner.platform,
-          category: 'a11y',
           title:
               'Material 3 default 0.10-alpha focus contrast ceiling '
               '(<= 1.35:1, WCAG 1.4.11)',
@@ -2269,10 +2245,9 @@ class CdpProbe {
       );
       findings.add(
         AuditFinding(
-          id: 'PR-A11Y-08',
+          id: FindingId.probeFocusContrastLow,
           severity: FindingSeverity.warn,
           owner: FindingOwner.app,
-          category: 'a11y',
           title: hasImperceptible
               ? 'Missing or imperceptible keyboard focus indicator '
                     '(WCAG 2.4.7 / 1.4.11)'
@@ -2290,10 +2265,9 @@ class CdpProbe {
     if (m3Capped.isEmpty && otherLow.isEmpty) {
       findings.add(
         AuditFinding(
-          id: 'PR-A11Y-FOCUS-OK',
+          id: FindingId.probeFocusContrastOk,
           severity: FindingSeverity.ok,
           owner: FindingOwner.app,
-          category: 'a11y',
           title: 'Sampled controls pass WCAG 1.4.11 focus contrast',
           detail:
               'All ${measured.length} measured focusable control(s) achieved '

@@ -25,14 +25,15 @@ void main() {
       expect(
         result.findings.any(
           (AuditFinding f) =>
-              f.id == 'CH-OK' && f.severity == FindingSeverity.ok,
+              f.id == FindingId.cachingOk && f.severity == FindingSeverity.ok,
         ),
         isTrue,
       );
       expect(
         result.findings.where(
           (AuditFinding f) =>
-              f.category == 'caching' && f.severity != FindingSeverity.ok,
+              f.category == FindingCategory.caching &&
+              f.severity != FindingSeverity.ok,
         ),
         isEmpty,
       );
@@ -52,12 +53,15 @@ void main() {
       );
       expect(result.posture, CachingPosture.optimal);
       final w01 = result.findings.singleWhere(
-        (AuditFinding f) => f.id == 'W-01',
+        (AuditFinding f) => f.id == FindingId.wasmBuildTarget,
       );
-      expect(w01.category, 'build');
+      expect(w01.category, FindingCategory.build);
       expect(w01.severity, FindingSeverity.warn);
       expect(w01.title, 'WebAssembly (dart2wasm) build target not detected');
-      expect(result.findings.any((AuditFinding f) => f.id == 'CH-OK'), isTrue);
+      expect(
+        result.findings.any((AuditFinding f) => f.id == FindingId.cachingOk),
+        isTrue,
+      );
     });
 
     test('uses human-readable titles for ok W-01 findings', () async {
@@ -72,7 +76,7 @@ void main() {
         usesContentHash: true,
       );
       final wasmW01 = wasmResult.findings.singleWhere(
-        (AuditFinding f) => f.id == 'W-01',
+        (AuditFinding f) => f.id == FindingId.wasmBuildTarget,
       );
       expect(wasmW01.title, 'WebAssembly (dart2wasm) build target detected');
 
@@ -89,7 +93,7 @@ void main() {
         usesContentHash: true,
       );
       final jsAllowedW01 = jsAllowedResult.findings.singleWhere(
-        (AuditFinding f) => f.id == 'W-01',
+        (AuditFinding f) => f.id == FindingId.wasmBuildTarget,
       );
       expect(jsAllowedW01.title, 'JS-only build target allowed (--no-wasm)');
     });
@@ -111,7 +115,7 @@ void main() {
       );
       expect(result.posture, CachingPosture.optimizable);
       final hostFindings = result.findings
-          .where((AuditFinding f) => f.id == 'CH-HOST-01')
+          .where((AuditFinding f) => f.id == FindingId.hostLockedCacheControl)
           .toList();
       expect(hostFindings, hasLength(1));
       expect(hostFindings.single.severity, FindingSeverity.info);
@@ -123,13 +127,13 @@ void main() {
       expect(hostFindings.single.detail, contains('precache_manifest.json'));
       expect(
         result.findings.where(
-          (AuditFinding f) => const <String>{
-            'F-01',
-            'F-02',
-            'F-03',
-            'F-04',
-            'F-07',
-            'CH-OK',
+          (AuditFinding f) => const <FindingId>{
+            FindingId.indexCacheHeader,
+            FindingId.bootstrapCacheHeader,
+            FindingId.hashedAssetCacheHeader,
+            FindingId.hashedManifestCacheHeader,
+            FindingId.mutableAssetCacheHeader,
+            FindingId.cachingOk,
           }.contains(f.id),
         ),
         isEmpty,
@@ -139,7 +143,7 @@ void main() {
           .grade(checkReport: report, usesContentHash: true);
       expect(strict.posture, CachingPosture.broken);
       final strictHost = strict.findings.singleWhere(
-        (AuditFinding f) => f.id == 'CH-HOST-01',
+        (AuditFinding f) => f.id == FindingId.hostLockedCacheControl,
       );
       expect(strictHost.severity, FindingSeverity.fail);
       expect(strictHost.owner, FindingOwner.platform);
@@ -159,7 +163,7 @@ void main() {
       );
       expect(result.posture, CachingPosture.suboptimal);
       final host = result.findings.singleWhere(
-        (AuditFinding f) => f.id == 'CH-HOST-01',
+        (AuditFinding f) => f.id == FindingId.hostLockedCacheControl,
       );
       expect(host.severity, FindingSeverity.warn);
       expect(host.owner, FindingOwner.platform);
@@ -167,7 +171,8 @@ void main() {
       expect(
         result.findings.any(
           (AuditFinding f) =>
-              f.id == 'CH-01' && f.severity == FindingSeverity.info,
+              f.id == FindingId.unhashedContent &&
+              f.severity == FindingSeverity.info,
         ),
         isTrue,
       );
@@ -189,7 +194,7 @@ void main() {
         );
         expect(result.posture, CachingPosture.broken);
         final f01 = result.findings.singleWhere(
-          (AuditFinding f) => f.id == 'F-01',
+          (AuditFinding f) => f.id == FindingId.indexCacheHeader,
         );
         expect(f01.severity, FindingSeverity.fail);
         expect(f01.owner, FindingOwner.app);
@@ -213,7 +218,7 @@ void main() {
         );
         expect(res1.posture, CachingPosture.optimizable);
         for (final f in res1.findings.where(
-          (AuditFinding f) => f.category == 'caching',
+          (AuditFinding f) => f.category == FindingCategory.caching,
         )) {
           expect(f.severity, FindingSeverity.info);
           expect(f.detail, isNot(contains('"null"')));
@@ -232,7 +237,7 @@ void main() {
         );
         expect(res2.posture, CachingPosture.optimizable);
         final f03 = res2.findings.singleWhere(
-          (AuditFinding f) => f.id == 'F-03',
+          (AuditFinding f) => f.id == FindingId.hashedAssetCacheHeader,
         );
         expect(f03.severity, FindingSeverity.info);
         expect(f03.title, contains('immutable'));
@@ -268,7 +273,7 @@ void main() {
             reason: 'Expected suboptimal for hashed Cache-Control "$header"',
           );
           final f03 = result.findings.singleWhere(
-            (AuditFinding f) => f.id == 'F-03',
+            (AuditFinding f) => f.id == FindingId.hashedAssetCacheHeader,
           );
           expect(f03.severity, FindingSeverity.warn);
         }
@@ -296,7 +301,7 @@ void main() {
         );
         expect(normal.posture, CachingPosture.suboptimal);
         final f01 = normal.findings.singleWhere(
-          (AuditFinding f) => f.id == 'F-01',
+          (AuditFinding f) => f.id == FindingId.indexCacheHeader,
         );
         expect(f01.severity, FindingSeverity.warn);
         expect(f01.remediation, contains('firebase.json'));
@@ -305,7 +310,7 @@ void main() {
             .grade(checkReport: fbDefault, usesContentHash: true);
         expect(strict.posture, CachingPosture.broken);
         final strictF01 = strict.findings.singleWhere(
-          (AuditFinding f) => f.id == 'F-01',
+          (AuditFinding f) => f.id == FindingId.indexCacheHeader,
         );
         expect(strictF01.severity, FindingSeverity.fail);
         expect(strictF01.title, contains('Strict --content-hash'));
@@ -325,7 +330,7 @@ void main() {
         );
         expect(f12Res.posture, CachingPosture.optimizable);
         final f12 = f12Res.findings.singleWhere(
-          (AuditFinding f) => f.id == 'F-12',
+          (AuditFinding f) => f.id == FindingId.firebaseFastlyCachePass,
         );
         expect(f12.severity, FindingSeverity.info);
       },
@@ -361,7 +366,7 @@ void main() {
           reason: 'Expected broken for ($cc, $cdnCc, $surrogate)',
         );
         final f01 = result.findings.singleWhere(
-          (AuditFinding f) => f.id == 'F-01',
+          (AuditFinding f) => f.id == FindingId.indexCacheHeader,
         );
         expect(f01.severity, FindingSeverity.fail);
       }
@@ -484,7 +489,8 @@ void main() {
       expect(
         spaRes.findings.any(
           (AuditFinding f) =>
-              f.id == 'F-05' && f.severity == FindingSeverity.fail,
+              f.id == FindingId.spaRewritePoisoning &&
+              f.severity == FindingSeverity.fail,
         ),
         isTrue,
       );
@@ -493,13 +499,13 @@ void main() {
         detectedPlatform: HostPlatform.generic,
         findings: const <CheckFinding>[
           CheckFinding(
-            ruleId: 'F-03',
+            ruleId: FindingId.hashedAssetCacheHeader,
             severity: Severity.fail,
             path: 'main.dart.5f77f974.wasm',
             message: 'Hashed asset uncached',
           ),
           CheckFinding(
-            ruleId: 'F-03',
+            ruleId: FindingId.hashedAssetCacheHeader,
             severity: Severity.fail,
             path: 'main.dart.js',
             message: 'Unhashed asset cached',
@@ -527,7 +533,7 @@ void main() {
         usesContentHash: true,
       );
       final f03Findings = mixedRes.findings
-          .where((AuditFinding f) => f.id == 'F-03')
+          .where((AuditFinding f) => f.id == FindingId.hashedAssetCacheHeader)
           .toList();
       expect(f03Findings, hasLength(2));
       expect(
@@ -549,13 +555,13 @@ void main() {
         detectedPlatform: HostPlatform.generic,
         findings: <CheckFinding>[
           CheckFinding(
-            ruleId: 'F-01',
+            ruleId: FindingId.indexCacheHeader,
             severity: Severity.fail,
             path: 'index.html',
             message: 'Risky headers (immutable)',
           ),
           CheckFinding(
-            ruleId: 'F-03',
+            ruleId: FindingId.hashedAssetCacheHeader,
             severity: Severity.warn,
             path: 'main.dart.5f77f974.wasm',
             message: 'Missing immutable',
@@ -567,11 +573,14 @@ void main() {
         usesContentHash: true,
       );
       expect(result.posture, CachingPosture.broken);
-      final byId = <String, AuditFinding>{
+      final byId = <FindingId, AuditFinding>{
         for (final f in result.findings) f.id: f,
       };
-      expect(byId['F-01']?.severity, FindingSeverity.fail);
-      expect(byId['F-03']?.severity, FindingSeverity.info);
+      expect(byId[FindingId.indexCacheHeader]?.severity, FindingSeverity.fail);
+      expect(
+        byId[FindingId.hashedAssetCacheHeader]?.severity,
+        FindingSeverity.info,
+      );
     });
 
     test(
@@ -589,12 +598,13 @@ void main() {
         expect(
           strict.findings.any(
             (AuditFinding f) =>
-                f.id == 'CH-01' && f.severity == FindingSeverity.fail,
+                f.id == FindingId.unhashedContent &&
+                f.severity == FindingSeverity.fail,
           ),
           isTrue,
         );
         expect(
-          strict.findings.any((AuditFinding f) => f.id == 'CH-OK'),
+          strict.findings.any((AuditFinding f) => f.id == FindingId.cachingOk),
           isFalse,
         );
       },
@@ -606,25 +616,25 @@ void main() {
         detectedPlatform: HostPlatform.generic,
         findings: const <CheckFinding>[
           CheckFinding(
-            ruleId: 'F-03',
+            ruleId: FindingId.hashedAssetCacheHeader,
             severity: Severity.fail,
             path: 'main.dart.785ea741.js',
             message: 'Short TTL',
           ),
           CheckFinding(
-            ruleId: 'F-03',
+            ruleId: FindingId.hashedAssetCacheHeader,
             severity: Severity.fail,
             path: 'main.dart.5f77f974.wasm',
             message: 'Very short TTL',
           ),
           CheckFinding(
-            ruleId: 'F-04',
+            ruleId: FindingId.hashedManifestCacheHeader,
             severity: Severity.fail,
             path: 'assets/AssetManifest.bin.10579154.json',
             message: 'Returned HTTP 404.',
           ),
           CheckFinding(
-            ruleId: 'F-04',
+            ruleId: FindingId.hashedManifestCacheHeader,
             severity: Severity.fail,
             path: 'assets/FontManifest.e5f60718.json',
             message: 'Returned HTTP 503.',
@@ -654,7 +664,7 @@ void main() {
         usesContentHash: true,
       );
       final f03 = res.findings
-          .where((AuditFinding f) => f.id == 'F-03')
+          .where((AuditFinding f) => f.id == FindingId.hashedAssetCacheHeader)
           .toList();
       expect(f03, hasLength(2));
       expect(
@@ -673,7 +683,9 @@ void main() {
       );
 
       final f04 = res.findings
-          .where((AuditFinding f) => f.id == 'F-04')
+          .where(
+            (AuditFinding f) => f.id == FindingId.hashedManifestCacheHeader,
+          )
           .toList();
       expect(f04, hasLength(2));
       expect(f04.any((AuditFinding f) => f.detail.contains('404')), isTrue);
@@ -690,7 +702,7 @@ void main() {
         usesContentHash: true,
       );
       final f05 = spaRes.findings
-          .where((AuditFinding f) => f.id == 'F-05')
+          .where((AuditFinding f) => f.id == FindingId.spaRewritePoisoning)
           .toList();
       expect(
         f05.any(
@@ -717,7 +729,7 @@ void main() {
         );
         expect(res1.posture, CachingPosture.suboptimal);
         final f01 = res1.findings.singleWhere(
-          (AuditFinding f) => f.id == 'F-01',
+          (AuditFinding f) => f.id == FindingId.indexCacheHeader,
         );
         expect(f01.severity, FindingSeverity.warn);
         expect(f01.title, contains('Ambiguous Cache-Control'));
@@ -737,7 +749,7 @@ void main() {
         );
         expect(res2.posture, CachingPosture.suboptimal);
         final f01Cdn = res2.findings.singleWhere(
-          (AuditFinding f) => f.id == 'F-01',
+          (AuditFinding f) => f.id == FindingId.indexCacheHeader,
         );
         expect(f01Cdn.title, contains('Ambiguous Cache-Control'));
         expect(f01Cdn.title, isNot(contains('Missing Cache-Control')));
@@ -756,7 +768,8 @@ void main() {
         expect(
           res3.findings.any(
             (AuditFinding f) =>
-                f.id == 'F-06' && f.severity == FindingSeverity.fail,
+                f.id == FindingId.negativeCache404 &&
+                f.severity == FindingSeverity.fail,
           ),
           isTrue,
         );
@@ -771,7 +784,7 @@ void main() {
           detectedPlatform: HostPlatform.generic,
           findings: const <CheckFinding>[
             CheckFinding(
-              ruleId: 'F-03',
+              ruleId: FindingId.hashedAssetCacheHeader,
               severity: Severity.fail,
               path: 'main.dart.js',
               message: 'Unhashed cached',
@@ -795,7 +808,9 @@ void main() {
         );
         expect(
           partialRes.findings
-              .singleWhere((AuditFinding f) => f.id == 'F-03')
+              .singleWhere(
+                (AuditFinding f) => f.id == FindingId.hashedAssetCacheHeader,
+              )
               .detail,
           contains('version-skew window'),
         );
@@ -811,7 +826,7 @@ void main() {
           usesContentHash: true,
         );
         final f06Short = short404Res.findings.singleWhere(
-          (AuditFinding f) => f.id == 'F-06',
+          (AuditFinding f) => f.id == FindingId.negativeCache404,
         );
         expect(
           f06Short.detail,
@@ -830,7 +845,9 @@ void main() {
         expect(strictMissingImm.posture, CachingPosture.suboptimal);
         expect(
           strictMissingImm.findings
-              .singleWhere((AuditFinding f) => f.id == 'F-03')
+              .singleWhere(
+                (AuditFinding f) => f.id == FindingId.hashedAssetCacheHeader,
+              )
               .severity,
           FindingSeverity.warn,
         );
@@ -846,7 +863,9 @@ void main() {
         expect(strictOneDay.posture, CachingPosture.broken);
         expect(
           strictOneDay.findings
-              .singleWhere((AuditFinding f) => f.id == 'F-03')
+              .singleWhere(
+                (AuditFinding f) => f.id == FindingId.hashedAssetCacheHeader,
+              )
               .severity,
           FindingSeverity.fail,
         );
@@ -865,7 +884,9 @@ void main() {
         expect(strictF12.posture, CachingPosture.suboptimal);
         expect(
           strictF12.findings
-              .singleWhere((AuditFinding f) => f.id == 'F-12')
+              .singleWhere(
+                (AuditFinding f) => f.id == FindingId.firebaseFastlyCachePass,
+              )
               .severity,
           FindingSeverity.warn,
         );

@@ -10,13 +10,136 @@ enum FindingSeverity { ok, info, warn, fail }
 /// Four-level HTTP caching header health posture for Tier 0 static audits.
 enum CachingPosture { optimal, optimizable, suboptimal, broken }
 
-/// One structured finding emitted by the Tier 0 static auditor.
+/// Functional category for structured audit findings.
+enum FindingCategory {
+  a11y,
+  boot,
+  build,
+  caching,
+  compression,
+  fonts,
+  headers,
+  http,
+  ime,
+  metadata,
+  network,
+  performance,
+  runtime,
+  size,
+  sourcemaps,
+  wasm,
+  wrapper,
+}
+
+/// Canonical typed identifier for every check rule and audit finding.
+enum FindingId {
+  // URL check / HTTP caching & protocol rules (`UrlChecker`).
+  indexCacheHeader('F-01', FindingCategory.caching),
+  bootstrapCacheHeader('F-02', FindingCategory.caching),
+  hashedAssetCacheHeader('F-03', FindingCategory.caching),
+  hashedManifestCacheHeader('F-04', FindingCategory.caching),
+  spaRewritePoisoning('F-05', FindingCategory.caching),
+  negativeCache404('F-06', FindingCategory.caching),
+  mutableAssetCacheHeader('F-07', FindingCategory.caching),
+  precacheManifestIntegrity('F-08', FindingCategory.caching),
+  firebaseFastlyCachePass('F-12', FindingCategory.caching),
+  revalidationValidators('R-01', FindingCategory.caching),
+  conditionalRevalidation304('R-02', FindingCategory.caching),
+  wasmMimeType('M-01', FindingCategory.http),
+  javascriptMimeType('M-02', FindingCategory.http),
+  payloadCompression('C-01', FindingCategory.compression),
+  varyAcceptEncoding('C-02', FindingCategory.caching),
+  wasmBuildTarget('W-01', FindingCategory.build),
+
+  // Caching header scale summaries (`CachingHeaderGrader`).
+  cachingOk('CH-OK', FindingCategory.caching),
+  unhashedContent('CH-01', FindingCategory.caching),
+  hostLockedCacheControl('CH-HOST-01', FindingCategory.caching),
+
+  // Tier 0 static audit findings (`StaticAuditor`).
+  landingHttpError('HTTP-01', FindingCategory.http),
+  wrapperIframeEmbed('WR-01', FindingCategory.wrapper),
+  cloudflareRocketLoader('WR-02', FindingCategory.wrapper),
+  wrapperNeedsTier1('WR-03', FindingCategory.wrapper),
+  externalCdnCanvasKit('CK-01', FindingCategory.build),
+  missingCoopCoep('HD-01', FindingCategory.headers),
+  skwasmForcedSingleThreaded('HD-02', FindingCategory.headers),
+  missingHtmlLang('A11Y-HTML-01', FindingCategory.a11y),
+  viewportZoomRestriction('A11Y-HTML-02', FindingCategory.a11y),
+  missingGstaticPreconnect('NET-01', FindingCategory.network),
+  defaultTemplateMetadata('META-01', FindingCategory.metadata),
+  largeMainWasmPayload('SZ-01', FindingCategory.size),
+  uncompressedSelfHostedEngine('SZ-02', FindingCategory.size),
+  unusedLocalCanvasKit('SZ-03', FindingCategory.size),
+  invalidWasmBinary('WI-00', FindingCategory.wasm),
+  unstrippedWasmNameSection('WI-01', FindingCategory.wasm),
+  missingJsStringBuiltins('WI-02', FindingCategory.wasm),
+  wasmJsTagExceptions('WI-03', FindingCategory.wasm),
+  embeddedWasmFonts('WI-04', FindingCategory.wasm),
+  embeddedWasmBase64Blobs('WI-05', FindingCategory.wasm),
+  embeddedWasmSvgPaths('WI-06', FindingCategory.wasm),
+  embeddedWasmSyntaxGrammar('WI-07', FindingCategory.wasm),
+  largeAppWasmStrings('WI-08', FindingCategory.wasm),
+  engineWasmUnicodeTables('WI-09', FindingCategory.wasm),
+  heavyEagerFontManifest('FN-01', FindingCategory.fonts),
+  publicSourceMaps('SM-01', FindingCategory.sourcemaps),
+
+  // Tier 1 live Chrome CDP probe findings (`CdpProbe`).
+  probeWrapperResolved('PR-WR-01', FindingCategory.wrapper),
+  probeFlutterBootTimeout('PR-BOOT-01', FindingCategory.boot),
+  probeMainThreadLongTasks('PR-BOOT-02', FindingCategory.performance),
+  probeSoftwareWebGl('PR-BOOT-03', FindingCategory.runtime),
+  probeConsoleErrors('PR-BOOT-04', FindingCategory.runtime),
+  probeFailedRequests('PR-BOOT-05', FindingCategory.network),
+  probeSkwasmSingleThreaded('PR-RT-01', FindingCategory.runtime),
+  probeDuplicateFontFetches('PR-NET-01', FindingCategory.fonts),
+  probeDuplicateAssetFetches('PR-NET-02', FindingCategory.network),
+  probeLargeNonCodeAssets('PR-NET-03', FindingCategory.network),
+  probeExcessive304Revalidations('PR-CH-01', FindingCategory.caching),
+  probeUncachedWarmPayloads('PR-CH-02', FindingCategory.caching),
+  probeWarmCacheOk('PR-CH-OK', FindingCategory.caching),
+  probeKeyboardFocusTrap('PR-A11Y-01', FindingCategory.a11y),
+  probeStutteredA11yLabels('PR-A11Y-02', FindingCategory.a11y),
+  probeUnlabeledInputs('PR-A11Y-03', FindingCategory.a11y),
+  probeMissingHeadingRole('PR-A11Y-04', FindingCategory.a11y),
+  probeRootWrappingMenubar('PR-A11Y-05', FindingCategory.a11y),
+  probeSilentReparentBlur('PR-A11Y-06', FindingCategory.a11y),
+  probeM3FocusContrastCeiling('PR-A11Y-07', FindingCategory.a11y),
+  probeFocusContrastLow('PR-A11Y-08', FindingCategory.a11y),
+  probeFocusSamplingSkipped('PR-A11Y-09', FindingCategory.a11y),
+  probeUnlabeledInteractive('PR-A11Y-10', FindingCategory.a11y),
+  probeSmallHitTarget('PR-A11Y-11', FindingCategory.a11y),
+  probeFocusContrastOk('PR-A11Y-FOCUS-OK', FindingCategory.a11y),
+  probeOffscreenImeTrap('PR-IME-01', FindingCategory.ime);
+
+  const FindingId(this.code, this.category);
+
+  /// Stable wire/CLI identifier (e.g., `'HD-01'`, `'PR-RT-01'`, `'F-06'`).
+  final String code;
+
+  /// Canonical functional category for this finding.
+  final FindingCategory category;
+
+  /// Static finding IDs that this runtime finding supersedes in merged audits.
+  Set<FindingId> get supersedes => switch (this) {
+    probeSkwasmSingleThreaded => const <FindingId>{missingCoopCoep},
+    _ => const <FindingId>{},
+  };
+
+  static final Map<String, FindingId> _byCode = <String, FindingId>{
+    for (final value in values) value.code: value,
+  };
+
+  /// Looks up a [FindingId] by its wire [code], returning `null` if unknown.
+  static FindingId? tryParse(String code) => _byCode[code];
+}
+
+/// One structured finding emitted by the static auditor or live Chrome probe.
 class AuditFinding {
   const AuditFinding({
     required this.id,
     required this.severity,
     required this.owner,
-    required this.category,
     required this.title,
     required this.detail,
     this.remediation,
@@ -24,10 +147,10 @@ class AuditFinding {
     this.impactBytes,
   });
 
-  final String id;
+  final FindingId id;
   final FindingSeverity severity;
   final FindingOwner owner;
-  final String category;
+  FindingCategory get category => id.category;
   final String title;
   final String detail;
   final String? remediation;
@@ -38,10 +161,10 @@ class AuditFinding {
   final int? impactBytes;
 
   Map<String, Object?> toJson() => <String, Object?>{
-    'id': id,
+    'id': id.code,
     'severity': severity.name,
     'owner': owner.name,
-    'category': category,
+    'category': category.name,
     'title': title,
     'detail': detail,
     if (remediation != null) 'remediation': remediation,

@@ -85,10 +85,9 @@ void main() {
         ),
         findings: <AuditFinding>[
           AuditFinding(
-            id: 'WRAP-01',
+            id: FindingId.wrapperNeedsTier1,
             severity: FindingSeverity.info,
             owner: FindingOwner.app,
-            category: 'wrapper',
             title: 'Marketing wrapper detected',
             detail: 'Page embeds an iframe.',
           ),
@@ -105,10 +104,9 @@ void main() {
         ),
         findings: <AuditFinding>[
           AuditFinding(
-            id: 'WASM-01',
+            id: FindingId.unstrippedWasmNameSection,
             severity: FindingSeverity.warn,
             owner: FindingOwner.app,
-            category: 'wasm',
             title: 'Unstripped name section',
             detail: 'Name section adds 120 KiB.',
             impactBytes: 120 * 1024,
@@ -139,10 +137,9 @@ void main() {
         a11y: A11yProbeSummary(),
         findings: <AuditFinding>[
           AuditFinding(
-            id: 'PR-A11Y-06',
+            id: FindingId.probeSilentReparentBlur,
             severity: FindingSeverity.info,
             owner: FindingOwner.platform,
-            category: 'accessibility',
             title: 'Silent reparent blur',
             detail: 'Observed during tab traversal.',
           ),
@@ -174,26 +171,33 @@ void main() {
       expect(md, contains('# Flutter Web Full Audit'));
       expect(md, contains('Resolved Wrapper Target'));
       expect(md, contains('Software WebGL rendering detected'));
-      expect(md, contains('[WASM-01]'));
+      expect(md, contains('[WI-01]'));
       expect(md, contains('[PR-A11Y-06]'));
+    });
+
+    test('FindingId codes are unique and round-trip via tryParse', () {
+      final codes = <String>{};
+      for (final id in FindingId.values) {
+        expect(codes.add(id.code), isTrue, reason: 'Duplicate code ${id.code}');
+        expect(FindingId.tryParse(id.code), id);
+      }
+      expect(FindingId.tryParse('UNKNOWN-99'), isNull);
     });
 
     test(
       'deduplicates HD-01 from combined findings when PR-RT-01 is present',
       () {
         const hd01 = AuditFinding(
-          id: 'HD-01',
+          id: FindingId.missingCoopCoep,
           severity: FindingSeverity.warn,
           owner: FindingOwner.platform,
-          category: 'headers',
           title: 'Missing COOP/COEP headers for multi-threaded Skwasm',
           detail: 'COOP="missing", COEP="missing".',
         );
         const prRt01 = AuditFinding(
-          id: 'PR-RT-01',
+          id: FindingId.probeSkwasmSingleThreaded,
           severity: FindingSeverity.warn,
           owner: FindingOwner.platform,
-          category: 'runtime',
           title: 'Skwasm running single-threaded (not crossOriginIsolated)',
           detail: 'window.crossOriginIsolated is false.',
         );
@@ -234,10 +238,13 @@ void main() {
           staticReport: staticReport,
           probeReport: probeWithRt01,
         );
-        expect(deduped.findings.map((AuditFinding f) => f.id), <String>[
-          'PR-RT-01',
+        expect(deduped.findings.map((AuditFinding f) => f.id), <FindingId>[
+          FindingId.probeSkwasmSingleThreaded,
         ]);
-        expect(deduped.staticReport.findings.single.id, 'HD-01');
+        expect(
+          deduped.staticReport.findings.single.id,
+          FindingId.missingCoopCoep,
+        );
 
         const probeWithoutRt01 = ProbeReport(
           url: 'https://example.com/',
@@ -265,8 +272,8 @@ void main() {
           staticReport: staticReport,
           probeReport: probeWithoutRt01,
         );
-        expect(retained.findings.map((AuditFinding f) => f.id), <String>[
-          'HD-01',
+        expect(retained.findings.map((AuditFinding f) => f.id), <FindingId>[
+          FindingId.missingCoopCoep,
         ]);
       },
     );

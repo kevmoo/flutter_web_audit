@@ -219,7 +219,7 @@ void _registerW01Tests() {
         expect(
           report.findings.any(
             (CheckFinding f) =>
-                f.ruleId == 'W-01' &&
+                f.ruleId == FindingId.wasmBuildTarget &&
                 f.severity == Severity.warn &&
                 f.message.contains(
                   'flutter build web --wasm --web-content-hash',
@@ -248,7 +248,7 @@ void _registerW01Tests() {
       expect(
         report.findings.any(
           (CheckFinding f) =>
-              f.ruleId == 'W-01' &&
+              f.ruleId == FindingId.wasmBuildTarget &&
               f.severity == Severity.ok &&
               f.message.contains('--no-wasm'),
         ),
@@ -279,7 +279,7 @@ void _registerW01Tests() {
       expect(
         report.findings.any(
           (CheckFinding f) =>
-              f.ruleId == 'W-01' &&
+              f.ruleId == FindingId.wasmBuildTarget &&
               f.severity == Severity.ok &&
               f.message.contains('main.dart.5f77f974.wasm'),
         ),
@@ -288,7 +288,7 @@ void _registerW01Tests() {
       expect(
         report.findings.any(
           (CheckFinding f) =>
-              f.ruleId == 'M-01' &&
+              f.ruleId == FindingId.wasmMimeType &&
               f.path == 'main.dart.5f77f974.wasm' &&
               f.severity == Severity.ok,
         ),
@@ -297,7 +297,7 @@ void _registerW01Tests() {
       expect(
         report.findings.any(
           (CheckFinding f) =>
-              f.ruleId == 'M-02' &&
+              f.ruleId == FindingId.javascriptMimeType &&
               f.path == 'main.dart.db41cfdb.mjs' &&
               f.severity == Severity.ok,
         ),
@@ -321,7 +321,9 @@ void _registerW01Tests() {
 
       expect(
         emptyPathReport.findings.any(
-          (CheckFinding f) => f.ruleId == 'W-01' && f.severity == Severity.warn,
+          (CheckFinding f) =>
+              f.ruleId == FindingId.wasmBuildTarget &&
+              f.severity == Severity.warn,
         ),
         isTrue,
       );
@@ -341,7 +343,9 @@ void _registerW01Tests() {
 
       expect(
         commentedWasmReport.findings.any(
-          (CheckFinding f) => f.ruleId == 'W-01' && f.severity == Severity.warn,
+          (CheckFinding f) =>
+              f.ruleId == FindingId.wasmBuildTarget &&
+              f.severity == Severity.warn,
         ),
         isTrue,
       );
@@ -371,7 +375,7 @@ void _registerW02Tests() {
           expect(
             report.findings.any(
               (CheckFinding f) =>
-                  f.ruleId == 'F-05' &&
+                  f.ruleId == FindingId.spaRewritePoisoning &&
                   f.path == 'main.dart.00000000.wasm' &&
                   f.severity == Severity.error &&
                   f.message.contains('0x3c21444f') &&
@@ -399,7 +403,7 @@ void _registerW02Tests() {
           expect(
             report.findings.any(
               (CheckFinding f) =>
-                  f.ruleId == 'F-06' &&
+                  f.ruleId == FindingId.negativeCache404 &&
                   f.path == 'main.dart.00000000.wasm' &&
                   f.severity == Severity.error,
             ),
@@ -423,7 +427,7 @@ void _registerW02Tests() {
         expect(
           report.findings.any(
             (CheckFinding f) =>
-                f.ruleId == 'F-05' &&
+                f.ruleId == FindingId.spaRewritePoisoning &&
                 f.path == 'main.dart.00000000.wasm' &&
                 f.severity == Severity.ok,
           ),
@@ -454,7 +458,7 @@ void _registerE02Tests() {
           expect(
             report.findings.any(
               (CheckFinding f) =>
-                  f.ruleId == 'F-06' &&
+                  f.ruleId == FindingId.negativeCache404 &&
                   f.severity == Severity.ok &&
                   f.message.contains('superstatic'),
             ),
@@ -463,7 +467,7 @@ void _registerE02Tests() {
           expect(
             report.findings.any(
               (CheckFinding f) =>
-                  f.ruleId == 'C-01' &&
+                  f.ruleId == FindingId.payloadCompression &&
                   f.severity == Severity.ok &&
                   f.message.contains('superstatic'),
             ),
@@ -486,14 +490,16 @@ void _registerE02Tests() {
         expect(
           report.findings.any(
             (CheckFinding f) =>
-                f.ruleId == 'F-06' && f.severity == Severity.error,
+                f.ruleId == FindingId.negativeCache404 &&
+                f.severity == Severity.error,
           ),
           isTrue,
         );
         expect(
           report.findings.any(
             (CheckFinding f) =>
-                f.ruleId == 'C-01' && f.severity == Severity.warn,
+                f.ruleId == FindingId.payloadCompression &&
+                f.severity == Severity.warn,
           ),
           isTrue,
         );
@@ -559,7 +565,7 @@ void _registerF08Tests() {
       expect(
         report.findings.any(
           (CheckFinding f) =>
-              f.ruleId == 'F-07' &&
+              f.ruleId == FindingId.mutableAssetCacheHeader &&
               f.path == 'precache_manifest.json' &&
               f.severity == Severity.ok,
         ),
@@ -568,7 +574,7 @@ void _registerF08Tests() {
       expect(
         report.findings.any(
           (CheckFinding f) =>
-              f.ruleId == 'F-08' &&
+              f.ruleId == FindingId.precacheManifestIntegrity &&
               f.path == 'precache_manifest.json' &&
               f.severity == Severity.ok,
         ),
@@ -600,7 +606,7 @@ void _registerF08Tests() {
       expect(
         report.findings.any(
           (CheckFinding f) =>
-              f.ruleId == 'F-08' &&
+              f.ruleId == FindingId.precacheManifestIntegrity &&
               f.path == 'precache_manifest.json' &&
               f.severity == Severity.fail &&
               f.message.contains('main.dart.785ea741.js') &&
@@ -636,7 +642,7 @@ void _registerF08Tests() {
         expect(
           report.findings.any(
             (CheckFinding f) =>
-                f.ruleId == 'F-07' &&
+                f.ruleId == FindingId.mutableAssetCacheHeader &&
                 f.path == 'precache_manifest.json' &&
                 f.severity == Severity.fail,
           ),
@@ -645,7 +651,7 @@ void _registerF08Tests() {
         expect(
           report.findings.any(
             (CheckFinding f) =>
-                f.ruleId == 'F-08' &&
+                f.ruleId == FindingId.precacheManifestIntegrity &&
                 f.path == 'precache_manifest.json' &&
                 f.severity == Severity.fail &&
                 f.message.contains('main.dart.785ea741.js.map') &&
@@ -725,7 +731,7 @@ void _registerF08Tests() {
       expect(
         report.findings.any(
           (CheckFinding f) =>
-              f.ruleId == 'F-08' &&
+              f.ruleId == FindingId.precacheManifestIntegrity &&
               f.path == 'precache_manifest.json' &&
               f.severity == Severity.fail &&
               f.message.contains('unhashed deployment') &&
@@ -760,7 +766,7 @@ void _registerF08Tests() {
       expect(
         report.findings.any(
           (CheckFinding f) =>
-              f.ruleId == 'F-08' &&
+              f.ruleId == FindingId.precacheManifestIntegrity &&
               f.path == 'precache_manifest.json' &&
               f.severity == Severity.fail &&
               f.message.contains('main.dart.deadbeef.js (stale entrypoint'),
@@ -797,7 +803,7 @@ void _registerMissingBootloaderTests() {
         expect(
           report.findings.any(
             (CheckFinding f) =>
-                f.ruleId == 'F-01' &&
+                f.ruleId == FindingId.indexCacheHeader &&
                 f.path == '/' &&
                 f.severity == Severity.fail &&
                 f.message.contains('404'),
@@ -807,7 +813,7 @@ void _registerMissingBootloaderTests() {
         expect(
           report.findings.any(
             (CheckFinding f) =>
-                f.ruleId == 'F-02' &&
+                f.ruleId == FindingId.bootstrapCacheHeader &&
                 f.path == 'flutter_bootstrap.js' &&
                 f.severity == Severity.fail &&
                 f.message.contains('404'),
@@ -817,7 +823,9 @@ void _registerMissingBootloaderTests() {
         expect(
           report.findings.any(
             (CheckFinding f) =>
-                f.ruleId == 'R-01' || f.ruleId == 'R-02' || f.ruleId == 'W-01',
+                f.ruleId == FindingId.revalidationValidators ||
+                f.ruleId == FindingId.conditionalRevalidation304 ||
+                f.ruleId == FindingId.wasmBuildTarget,
           ),
           isFalse,
         );
@@ -857,7 +865,7 @@ void _registerMissingBootloaderTests() {
         expect(
           report.findings.any(
             (CheckFinding f) =>
-                f.ruleId == 'F-01' &&
+                f.ruleId == FindingId.indexCacheHeader &&
                 f.path == '/' &&
                 f.severity == Severity.ok,
           ),
@@ -866,7 +874,7 @@ void _registerMissingBootloaderTests() {
         expect(
           report.findings.any(
             (CheckFinding f) =>
-                f.ruleId == 'F-02' &&
+                f.ruleId == FindingId.bootstrapCacheHeader &&
                 f.path == 'flutter_bootstrap.js' &&
                 f.severity == Severity.fail &&
                 f.message.contains('404'),

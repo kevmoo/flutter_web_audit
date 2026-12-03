@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
+import 'findings.dart';
+
 enum Severity {
   ok,
   warn,
@@ -52,7 +54,7 @@ class CheckFinding {
     required this.message,
   }) : path = path ?? url ?? '';
 
-  final String ruleId;
+  final FindingId ruleId;
   final Severity severity;
   final String path;
   final String message;
@@ -61,7 +63,7 @@ class CheckFinding {
 
   @override
   String toString() =>
-      '[${severity.name.toUpperCase()}] ($ruleId) $path: $message';
+      '[${severity.name.toUpperCase()}] (${ruleId.code}) $path: $message';
 }
 
 /// Raw HTTP responses captured during [UrlChecker.analyze] so callers can reuse
@@ -319,7 +321,9 @@ class UrlChecker {
         Severity.warn => '⚠️ [WARN]',
         Severity.fail => '❌ [FAIL]',
       };
-      print('$icon (${finding.ruleId}) ${finding.path}: ${finding.message}');
+      print(
+        '$icon (${finding.ruleId.code}) ${finding.path}: ${finding.message}',
+      );
     }
     print('\n----------------------------------------');
     if (!report.hasFailures) {
@@ -414,7 +418,7 @@ class UrlChecker {
         : '';
     findings.add(
       CheckFinding(
-        ruleId: 'F-05',
+        ruleId: FindingId.spaRewritePoisoning,
         severity: Severity.fail,
         path: path,
         message:
@@ -446,7 +450,7 @@ class UrlChecker {
     _evaluateRootResponse(
       resp: indexResp,
       label: indexLabel,
-      ruleId: 'F-01',
+      ruleId: FindingId.indexCacheHeader,
       detectedPlatform: detected,
       findings: findings,
     );
@@ -473,7 +477,7 @@ class UrlChecker {
     if (etag == null && lastModified == null) {
       findings.add(
         CheckFinding(
-          ruleId: 'R-01',
+          ruleId: FindingId.revalidationValidators,
           severity: Severity.warn,
           path: indexLabel,
           message:
@@ -498,7 +502,7 @@ class UrlChecker {
     if (condResp.statusCode == 304) {
       findings.add(
         CheckFinding(
-          ruleId: 'R-02',
+          ruleId: FindingId.conditionalRevalidation304,
           severity: Severity.ok,
           path: indexLabel,
           message:
@@ -510,7 +514,7 @@ class UrlChecker {
         !etag.startsWith('"')) {
       findings.add(
         CheckFinding(
-          ruleId: 'R-02',
+          ruleId: FindingId.conditionalRevalidation304,
           severity: Severity.ok,
           path: indexLabel,
           message:
@@ -522,7 +526,7 @@ class UrlChecker {
     } else if (condResp.statusCode == 200) {
       findings.add(
         CheckFinding(
-          ruleId: 'R-02',
+          ruleId: FindingId.conditionalRevalidation304,
           severity: Severity.warn,
           path: indexLabel,
           message:
@@ -561,7 +565,7 @@ class UrlChecker {
     _evaluateRootResponse(
       resp: bootstrapResp,
       label: 'flutter_bootstrap.js',
-      ruleId: 'F-02',
+      ruleId: FindingId.bootstrapCacheHeader,
       detectedPlatform: detected,
       findings: findings,
     );
@@ -626,7 +630,7 @@ class UrlChecker {
       final label = hasNonEmptyWasmPath ? mainWasmPath : 'dart2wasm';
       findings.add(
         CheckFinding(
-          ruleId: 'W-01',
+          ruleId: FindingId.wasmBuildTarget,
           severity: Severity.ok,
           path: 'flutter_bootstrap.js',
           message:
@@ -637,7 +641,7 @@ class UrlChecker {
     } else if (requireWasm) {
       findings.add(
         const CheckFinding(
-          ruleId: 'W-01',
+          ruleId: FindingId.wasmBuildTarget,
           severity: Severity.warn,
           path: 'flutter_bootstrap.js',
           message:
@@ -650,7 +654,7 @@ class UrlChecker {
     } else {
       findings.add(
         const CheckFinding(
-          ruleId: 'W-01',
+          ruleId: FindingId.wasmBuildTarget,
           severity: Severity.ok,
           path: 'flutter_bootstrap.js',
           message:
@@ -675,7 +679,9 @@ class UrlChecker {
     if (resp.statusCode >= 400) {
       findings.add(
         CheckFinding(
-          ruleId: target.isManifest ? 'F-04' : 'F-03',
+          ruleId: target.isManifest
+              ? FindingId.hashedManifestCacheHeader
+              : FindingId.hashedAssetCacheHeader,
           severity: Severity.fail,
           path: target.path,
           message: 'Returned HTTP ${resp.statusCode}.',
@@ -697,7 +703,9 @@ class UrlChecker {
       _evaluateHashedAssetResponse(
         resp: resp,
         path: target.path,
-        ruleId: target.isManifest ? 'F-04' : 'F-03',
+        ruleId: target.isManifest
+            ? FindingId.hashedManifestCacheHeader
+            : FindingId.hashedAssetCacheHeader,
         findings: findings,
       );
     } else {
@@ -705,7 +713,9 @@ class UrlChecker {
         resp: resp,
         path: target.path,
         label: target.label,
-        ruleId: target.isManifest ? 'F-07' : 'F-03',
+        ruleId: target.isManifest
+            ? FindingId.mutableAssetCacheHeader
+            : FindingId.hashedAssetCacheHeader,
         findings: findings,
       );
     }
@@ -722,7 +732,7 @@ class UrlChecker {
     required http.Response resp,
     required String path,
     required String label,
-    required String ruleId,
+    required FindingId ruleId,
     required List<CheckFinding> findings,
   }) {
     final cc = CacheDirectives.parse(resp.headers['cache-control']);
@@ -778,7 +788,7 @@ class UrlChecker {
       resp: manifestResp,
       path: defaultManifestPath,
       label: 'manifest',
-      ruleId: 'F-07',
+      ruleId: FindingId.mutableAssetCacheHeader,
       findings: findings,
     );
     return detected;
@@ -812,7 +822,7 @@ class UrlChecker {
         resp: manifestResp,
         path: precacheManifestPath,
         label: 'precache manifest',
-        ruleId: 'F-07',
+        ruleId: FindingId.mutableAssetCacheHeader,
         findings: findings,
       );
 
@@ -846,7 +856,7 @@ class UrlChecker {
     if (issues.isNotEmpty) {
       findings.add(
         CheckFinding(
-          ruleId: 'F-08',
+          ruleId: FindingId.precacheManifestIntegrity,
           severity: Severity.fail,
           path: 'precache_manifest.json',
           message:
@@ -857,7 +867,7 @@ class UrlChecker {
     } else {
       findings.add(
         const CheckFinding(
-          ruleId: 'F-08',
+          ruleId: FindingId.precacheManifestIntegrity,
           severity: Severity.ok,
           path: 'precache_manifest.json',
           message:
@@ -973,7 +983,7 @@ class UrlChecker {
     } else if (probeResp.statusCode == 404) {
       findings.add(
         CheckFinding(
-          ruleId: 'F-05',
+          ruleId: FindingId.spaRewritePoisoning,
           severity: Severity.ok,
           path: probePath,
           message: 'Missing hashed asset returned 404 Not Found.',
@@ -992,7 +1002,7 @@ class UrlChecker {
   void _evaluateRootResponse({
     required http.Response resp,
     required String label,
-    required String ruleId,
+    required FindingId ruleId,
     required HostPlatform detectedPlatform,
     required List<CheckFinding> findings,
   }) {
@@ -1057,7 +1067,7 @@ class UrlChecker {
         (cc.noCache || cc.noStore || cc.privateDirective)) {
       findings.add(
         CheckFinding(
-          ruleId: 'F-12',
+          ruleId: FindingId.firebaseFastlyCachePass,
           severity: Severity.warn,
           path: label,
           message:
@@ -1082,7 +1092,7 @@ class UrlChecker {
   void _evaluateHashedAssetResponse({
     required http.Response resp,
     required String path,
-    required String ruleId,
+    required FindingId ruleId,
     required List<CheckFinding> findings,
   }) {
     final rawCc = resp.headers['cache-control'];
@@ -1158,7 +1168,7 @@ class UrlChecker {
       if (mediaType != 'application/wasm') {
         findings.add(
           CheckFinding(
-            ruleId: 'M-01',
+            ruleId: FindingId.wasmMimeType,
             severity: Severity.fail,
             path: path,
             message:
@@ -1170,7 +1180,7 @@ class UrlChecker {
       } else {
         findings.add(
           CheckFinding(
-            ruleId: 'M-01',
+            ruleId: FindingId.wasmMimeType,
             severity: Severity.ok,
             path: path,
             message: 'Valid .wasm MIME type ($mediaType).',
@@ -1182,7 +1192,7 @@ class UrlChecker {
           mediaType != 'application/javascript') {
         findings.add(
           CheckFinding(
-            ruleId: 'M-02',
+            ruleId: FindingId.javascriptMimeType,
             severity: Severity.fail,
             path: path,
             message:
@@ -1193,7 +1203,7 @@ class UrlChecker {
       } else {
         findings.add(
           CheckFinding(
-            ruleId: 'M-02',
+            ruleId: FindingId.javascriptMimeType,
             severity: Severity.ok,
             path: path,
             message: 'Valid JavaScript MIME type ($mediaType).',
@@ -1246,7 +1256,7 @@ class UrlChecker {
       if (_isLocalSuperstaticUncompressed(resp)) {
         findings.add(
           CheckFinding(
-            ruleId: 'C-01',
+            ruleId: FindingId.payloadCompression,
             severity: Severity.ok,
             path: path,
             message:
@@ -1259,7 +1269,7 @@ class UrlChecker {
       }
       findings.add(
         CheckFinding(
-          ruleId: 'C-01',
+          ruleId: FindingId.payloadCompression,
           severity: Severity.warn,
           path: path,
           message:
@@ -1274,7 +1284,7 @@ class UrlChecker {
     if (!vary.contains('accept-encoding') && !vary.contains('*')) {
       findings.add(
         CheckFinding(
-          ruleId: 'C-02',
+          ruleId: FindingId.varyAcceptEncoding,
           severity: Severity.warn,
           path: path,
           message:
@@ -1286,7 +1296,7 @@ class UrlChecker {
     } else {
       findings.add(
         CheckFinding(
-          ruleId: 'C-01',
+          ruleId: FindingId.payloadCompression,
           severity: Severity.ok,
           path: path,
           message: 'Compressed ($encoding) with Vary: Accept-Encoding.',
@@ -1310,7 +1320,7 @@ class UrlChecker {
       if (_isLocalSuperstatic404(baseUri, resp)) {
         findings.add(
           CheckFinding(
-            ruleId: 'F-06',
+            ruleId: FindingId.negativeCache404,
             severity: Severity.ok,
             path: path,
             message:
@@ -1328,7 +1338,7 @@ class UrlChecker {
           : '';
       findings.add(
         CheckFinding(
-          ruleId: 'F-06',
+          ruleId: FindingId.negativeCache404,
           severity: Severity.fail,
           path: path,
           message:
@@ -1342,7 +1352,7 @@ class UrlChecker {
         effectiveMaxAge <= 60) {
       findings.add(
         CheckFinding(
-          ruleId: 'F-06',
+          ruleId: FindingId.negativeCache404,
           severity: Severity.warn,
           path: path,
           message: '404 response caches for ${effectiveMaxAge}s ("$rawCc").',
@@ -1351,7 +1361,7 @@ class UrlChecker {
     } else {
       findings.add(
         CheckFinding(
-          ruleId: 'F-06',
+          ruleId: FindingId.negativeCache404,
           severity: Severity.ok,
           path: path,
           message: '404 response does not cache stale missing assets.',
