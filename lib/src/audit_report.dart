@@ -26,11 +26,23 @@ class AuditReport {
       resolvedStaticReport ?? staticReport;
 
   /// All findings combined across Tier 0 and Tier 1.
-  List<AuditFinding> get findings => <AuditFinding>[
-    ...staticReport.findings,
-    ...?resolvedStaticReport?.findings,
-    ...probeReport.findings,
-  ];
+  ///
+  /// When Tier 1 confirms Skwasm is running single-threaded (`PR-RT-01`), the
+  /// static header-only duplicate (`HD-01`) is omitted from the merged list
+  /// while remaining intact under `static_audit`.
+  List<AuditFinding> get findings {
+    final suppressStaticHd01 = probeReport.findings.any(
+      (AuditFinding f) => f.id == 'PR-RT-01',
+    );
+    return <AuditFinding>[
+      for (final f in staticReport.findings)
+        if (!suppressStaticHd01 || f.id != 'HD-01') f,
+      if (resolvedStaticReport != null)
+        for (final f in resolvedStaticReport!.findings)
+          if (!suppressStaticHd01 || f.id != 'HD-01') f,
+      ...probeReport.findings,
+    ];
+  }
 
   bool get hasFailures =>
       findings.any((AuditFinding f) => f.severity == FindingSeverity.fail);

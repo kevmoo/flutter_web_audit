@@ -32,6 +32,9 @@ class AuditFinding {
   final String detail;
   final String? remediation;
   final String? upstreamIssue;
+
+  /// Estimated user download or runtime byte impact (omitted for unfetched
+  /// origin artifacts such as unused `canvaskit/` files or `.map` files).
   final int? impactBytes;
 
   Map<String, Object?> toJson() => <String, Object?>{

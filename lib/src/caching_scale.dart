@@ -272,7 +272,12 @@ class CachingHeaderGrader {
     severity: severity,
     owner: FindingOwner.app,
     category: 'build',
-    title: '${finding.ruleId} (${finding.path})',
+    title: switch (severity) {
+      FindingSeverity.ok when finding.message.contains('JS-only') =>
+        'JS-only build target allowed (--no-wasm)',
+      FindingSeverity.ok => 'WebAssembly (dart2wasm) build target detected',
+      _ => 'WebAssembly (dart2wasm) build target not detected',
+    },
     detail: finding.message,
   );
 

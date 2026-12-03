@@ -424,6 +424,7 @@ _flutter.buildConfig = {
       }
       expect(byId['SZ-02'], isNull);
       expect(byId['SZ-03']?.single.owner, FindingOwner.app);
+      expect(byId['SZ-03']?.single.impactBytes, isNull);
       expect(byId['WI-08'], isNull);
       expect(byId['WI-09']?.single.owner, FindingOwner.platform);
       expect(byId['CH-HOST-01']?.single.owner, FindingOwner.platform);
@@ -438,6 +439,7 @@ _flutter.buildConfig = {
       expect(byId['NET-01']?.single.owner, FindingOwner.app);
       expect(byId['META-01']?.single.owner, FindingOwner.app);
       expect(byId['SM-01']?.length, 1);
+      expect(byId['SM-01']?.single.impactBytes, isNull);
       expect(byId['SM-01']?.single.title, contains('2 files'));
       expect(byId['SM-01']?.single.detail, contains('main.dart.wasm.map'));
       expect(byId['SM-01']?.single.detail, contains('flutter.js.map'));

@@ -685,7 +685,6 @@ class StaticAuditor {
                   'engine binaries).'
             : 'Remove unused local canvaskit/ files from the deployed bundle, '
                   'or set useLocalCanvasKit: true to self-host.',
-        impactBytes: totalDecoded > 0 ? totalDecoded : null,
       ),
     );
   }
@@ -1252,16 +1251,11 @@ class StaticAuditor {
           remediation:
               'Remove .map files from public hosting or restrict access to '
               'internal symbolication tooling.',
-          impactBytes: probe.contentLengthBytes,
         ),
       );
       return;
     }
 
-    var totalBytes = 0;
-    for (final p in reachable) {
-      totalBytes += p.contentLengthBytes ?? 0;
-    }
     final summary = reachable.map(_formatSourceMapItem).join(', ');
     findings.add(
       AuditFinding(
@@ -1274,7 +1268,6 @@ class StaticAuditor {
         remediation:
             'Remove .map files from public hosting or restrict access to '
             'internal symbolication tooling.',
-        impactBytes: totalBytes > 0 ? totalBytes : null,
       ),
     );
   }

@@ -177,6 +177,99 @@ void main() {
       expect(md, contains('[WASM-01]'));
       expect(md, contains('[PR-A11Y-06]'));
     });
+
+    test(
+      'deduplicates HD-01 from combined findings when PR-RT-01 is present',
+      () {
+        const hd01 = AuditFinding(
+          id: 'HD-01',
+          severity: FindingSeverity.warn,
+          owner: FindingOwner.platform,
+          category: 'headers',
+          title: 'Missing COOP/COEP headers for multi-threaded Skwasm',
+          detail: 'COOP="missing", COEP="missing".',
+        );
+        const prRt01 = AuditFinding(
+          id: 'PR-RT-01',
+          severity: FindingSeverity.warn,
+          owner: FindingOwner.platform,
+          category: 'runtime',
+          title: 'Skwasm running single-threaded (not crossOriginIsolated)',
+          detail: 'window.crossOriginIsolated is false.',
+        );
+        const staticReport = StaticAuditReport(
+          url: 'https://example.com/',
+          finalUrl: 'https://example.com/',
+          wrapperKind: 'standalone',
+          needsTier1WrapperResolution: false,
+          headers: SecurityHeadersSummary(
+            detectedPlatform: 'githubPages',
+            crossOriginIsolated: false,
+          ),
+          findings: <AuditFinding>[hd01],
+        );
+        const probeWithRt01 = ProbeReport(
+          url: 'https://example.com/',
+          finalUrl: 'https://example.com/',
+          flutterReady: true,
+          viewportWidth: 1440,
+          viewportHeight: 900,
+          runtime: RuntimeFingerprint(
+            hasFlutterView: true,
+            hasCanvas: true,
+            hasFlutterGlobal: true,
+            hasFlutterConfiguration: false,
+            renderer: 'skwasm',
+            compileTarget: 'dart2wasm',
+            hasCanvasKit: false,
+            crossOriginIsolated: false,
+            isSoftwareRenderer: false,
+          ),
+          coldBoot: ColdBootMetrics(wireBytes: 2048, requestCount: 3),
+          a11y: A11yProbeSummary(),
+          findings: <AuditFinding>[prRt01],
+        );
+        const deduped = AuditReport(
+          url: 'https://example.com/',
+          staticReport: staticReport,
+          probeReport: probeWithRt01,
+        );
+        expect(deduped.findings.map((AuditFinding f) => f.id), <String>[
+          'PR-RT-01',
+        ]);
+        expect(deduped.staticReport.findings.single.id, 'HD-01');
+
+        const probeWithoutRt01 = ProbeReport(
+          url: 'https://example.com/',
+          finalUrl: 'https://example.com/',
+          flutterReady: true,
+          viewportWidth: 1440,
+          viewportHeight: 900,
+          runtime: RuntimeFingerprint(
+            hasFlutterView: true,
+            hasCanvas: true,
+            hasFlutterGlobal: true,
+            hasFlutterConfiguration: false,
+            renderer: 'canvaskit',
+            compileTarget: 'dart2js',
+            hasCanvasKit: true,
+            crossOriginIsolated: false,
+            isSoftwareRenderer: false,
+          ),
+          coldBoot: ColdBootMetrics(wireBytes: 2048, requestCount: 3),
+          a11y: A11yProbeSummary(),
+          findings: <AuditFinding>[],
+        );
+        const retained = AuditReport(
+          url: 'https://example.com/',
+          staticReport: staticReport,
+          probeReport: probeWithoutRt01,
+        );
+        expect(retained.findings.map((AuditFinding f) => f.id), <String>[
+          'HD-01',
+        ]);
+      },
+    );
   });
 
   group(

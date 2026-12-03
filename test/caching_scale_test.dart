@@ -56,7 +56,42 @@ void main() {
       );
       expect(w01.category, 'build');
       expect(w01.severity, FindingSeverity.warn);
+      expect(w01.title, 'WebAssembly (dart2wasm) build target not detected');
       expect(result.findings.any((AuditFinding f) => f.id == 'CH-OK'), isTrue);
+    });
+
+    test('uses human-readable titles for ok W-01 findings', () async {
+      final wasmReport = await _analyzeSite(
+        hashed: true,
+        rootCacheControl: 'max-age=0, must-revalidate',
+        hashedCacheControl: 'public, max-age=31536000, immutable',
+        notFoundCacheControl: 'no-cache',
+      );
+      final wasmResult = const CachingHeaderGrader().grade(
+        checkReport: wasmReport,
+        usesContentHash: true,
+      );
+      final wasmW01 = wasmResult.findings.singleWhere(
+        (AuditFinding f) => f.id == 'W-01',
+      );
+      expect(wasmW01.title, 'WebAssembly (dart2wasm) build target detected');
+
+      final jsAllowedReport = await _analyzeSite(
+        hashed: true,
+        includeWasm: false,
+        requireWasm: false,
+        rootCacheControl: 'max-age=0, must-revalidate',
+        hashedCacheControl: 'public, max-age=31536000, immutable',
+        notFoundCacheControl: 'no-cache',
+      );
+      final jsAllowedResult = const CachingHeaderGrader().grade(
+        checkReport: jsAllowedReport,
+        usesContentHash: true,
+      );
+      final jsAllowedW01 = jsAllowedResult.findings.singleWhere(
+        (AuditFinding f) => f.id == 'W-01',
+      );
+      expect(jsAllowedW01.title, 'JS-only build target allowed (--no-wasm)');
     });
 
     test('collapses GitHub Pages max-age=600 with content-hash into single '
@@ -893,6 +928,7 @@ Future<CheckReport> _analyzeSite({
   required String hashedCacheControl,
   String? notFoundCacheControl,
   bool includeWasm = true,
+  bool requireWasm = true,
   bool includePrecacheManifest = false,
   bool includeEtag = true,
   bool includeVary = true,
@@ -1041,5 +1077,9 @@ Future<CheckReport> _analyzeSite({
     );
   });
 
-  return UrlChecker('https://example.test/', client: client).analyze();
+  return UrlChecker(
+    'https://example.test/',
+    client: client,
+    requireWasm: requireWasm,
+  ).analyze();
 }
