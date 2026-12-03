@@ -42,9 +42,10 @@ Flutter web URL:
   Cloudflare Rocket Loader, and JS-hydrated SPA shells (flagging
   `needs_tier1_wrapper_resolution` to avoid false failures).
 - Audits `_flutter.buildConfig`, COOP/COEP headers, deferred `.wasm` splits,
-  HTTP caching/MIME/compression headers, `FontManifest.json`, and Brotli vs.
-  decoded payload sizes (`main.dart.wasm`, `skwasm.wasm` / `canvaskit.wasm`,
-  `main.dart.js`).
+  HTTP caching posture (`optimal` / `optimizable` / `suboptimal` / `broken`,
+  including grouped GitHub Pages `CH-HOST-01` host-locked TTLs), MIME and
+  compression headers, `FontManifest.json`, and Brotli vs. decoded payload sizes
+  (`main.dart.wasm`, `skwasm.wasm` / `canvaskit.wasm`, `main.dart.js`).
 - Inspects `main.dart.wasm` directly in pure Dart for WasmGC features
   (`wasm:js-string`, JS-tag exception handling), unstripped `name` sections,
   `sourceMappingURL` availability (`HEAD`), embedded base64 TTF/OTF fonts,

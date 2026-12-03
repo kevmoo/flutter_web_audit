@@ -35,6 +35,7 @@ class ReportFormatter {
         '- **Cross-Origin Isolated (COOP/COEP)**: '
         '${report.headers.crossOriginIsolated ? 'yes' : 'no'}',
       );
+    _writeCachingPosture(buf, report.cachingPosture);
 
     if (report.needsTier1WrapperResolution) {
       buf
@@ -74,6 +75,7 @@ class ReportFormatter {
       ..writeln('- **URL**: ${report.url}')
       ..writeln('- **Platform**: `${staticReport.headers.detectedPlatform}`')
       ..writeln('- **Wrapper**: `${report.staticReport.wrapperKind}`');
+    _writeCachingPosture(buf, staticReport.cachingPosture);
     if (report.resolvedStaticReport != null) {
       buf.writeln(
         '- **Resolved Wrapper Target**: '
@@ -85,6 +87,11 @@ class ReportFormatter {
     _writeProbeDetails(buf, probe);
     _writeOwnerSplitFindings(buf, report.findings);
     return buf.toString();
+  }
+
+  static void _writeCachingPosture(StringBuffer buf, CachingPosture? posture) {
+    if (posture == null) return;
+    buf.writeln('- **Caching Posture**: `${posture.name}`');
   }
 
   static void _writeStaticDetails(StringBuffer buf, StaticAuditReport report) {

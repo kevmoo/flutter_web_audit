@@ -1,5 +1,6 @@
 export 'src/audit_report.dart';
 export 'src/build_config_parser.dart';
+export 'src/caching_scale.dart';
 export 'src/cdp_probe.dart';
 export 'src/chrome_cdp.dart';
 export 'src/commands/audit_command.dart';
