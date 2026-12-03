@@ -53,13 +53,13 @@ class _GradedFinding {
 
   String get _groupVariant => switch (reason) {
     _CacheReason.httpError => 'http:${statusCode ?? finding.message}',
-    _CacheReason.generic when finding.ruleId == 'F-05' =>
+    _CacheReason.generic when finding.ruleId == FindingId.spaRewritePoisoning =>
       '${finding.path.endsWith('.wasm') ? 'wasm' : 'other'}:$headerSummary',
     _CacheReason.generic => finding.message,
     _ => headerSummary,
   };
 
-  (String, FindingSeverity, _CacheReason, String) get groupKey =>
+  (FindingId, FindingSeverity, _CacheReason, String) get groupKey =>
       (finding.ruleId, severity, reason, _groupVariant);
 }
 
@@ -76,18 +76,18 @@ class CachingHeaderGrader {
   static const int targetImmutableHashedMaxAgeSeconds = 31536000;
   static const int maxShort404MaxAgeSeconds = 60;
 
-  static const Set<String> _hostLockedCacheRules = <String>{
-    'F-01',
-    'F-02',
-    'F-03',
-    'F-04',
-    'F-07',
+  static const Set<FindingId> _hostLockedCacheRules = <FindingId>{
+    FindingId.indexCacheHeader,
+    FindingId.bootstrapCacheHeader,
+    FindingId.hashedAssetCacheHeader,
+    FindingId.hashedManifestCacheHeader,
+    FindingId.mutableAssetCacheHeader,
   };
-  static const Set<String> _alwaysBrokenRules = <String>{
-    'F-05',
-    'F-08',
-    'M-01',
-    'M-02',
+  static const Set<FindingId> _alwaysBrokenRules = <FindingId>{
+    FindingId.spaRewritePoisoning,
+    FindingId.precacheManifestIntegrity,
+    FindingId.wasmMimeType,
+    FindingId.javascriptMimeType,
   };
   static final RegExp _hashedPattern = RegExp(r'\.[0-9a-f]{8,64}\.');
 
@@ -127,7 +127,10 @@ class CachingHeaderGrader {
 
   ({
     List<_GradedFinding> hostLocked,
-    Map<(String, FindingSeverity, _CacheReason, String), List<_GradedFinding>>
+    Map<
+      (FindingId, FindingSeverity, _CacheReason, String),
+      List<_GradedFinding>
+    >
     grouped,
     int okCount,
     bool hasNonOkProbeFinding,
@@ -141,7 +144,7 @@ class CachingHeaderGrader {
     final hostLocked = <_GradedFinding>[];
     final grouped =
         <
-          (String, FindingSeverity, _CacheReason, String),
+          (FindingId, FindingSeverity, _CacheReason, String),
           List<_GradedFinding>
         >{};
     var okCount = 0;
@@ -150,13 +153,16 @@ class CachingHeaderGrader {
     for (final f in checkReport.findings) {
       if (f.severity == Severity.ok) {
         okCount++;
-        if (f.ruleId == 'W-01') {
+        if (f.ruleId == FindingId.wasmBuildTarget) {
           findings.add(_buildWasmTargetFinding(f, FindingSeverity.ok));
         }
         continue;
       }
-      if (f.ruleId == 'C-01' && compressedPaths.contains(f.path)) continue;
-      if (f.ruleId == 'W-01') {
+      if (f.ruleId == FindingId.payloadCompression &&
+          compressedPaths.contains(f.path)) {
+        continue;
+      }
+      if (f.ruleId == FindingId.wasmBuildTarget) {
         findings.add(_buildWasmTargetFinding(f, FindingSeverity.warn));
         continue;
       }
@@ -182,7 +188,7 @@ class CachingHeaderGrader {
     _GradedFinding graded, {
     required List<_GradedFinding> hostLocked,
     required Map<
-      (String, FindingSeverity, _CacheReason, String),
+      (FindingId, FindingSeverity, _CacheReason, String),
       List<_GradedFinding>
     >
     grouped,
@@ -197,7 +203,10 @@ class CachingHeaderGrader {
   void _appendCollectedFindings(
     ({
       List<_GradedFinding> hostLocked,
-      Map<(String, FindingSeverity, _CacheReason, String), List<_GradedFinding>>
+      Map<
+        (FindingId, FindingSeverity, _CacheReason, String),
+        List<_GradedFinding>
+      >
       grouped,
       int okCount,
       bool hasNonOkProbeFinding,
@@ -230,10 +239,9 @@ class CachingHeaderGrader {
         !hasStrictUnhashedFail) {
       findings.add(
         AuditFinding(
-          id: 'CH-OK',
+          id: FindingId.cachingOk,
           severity: FindingSeverity.ok,
           owner: FindingOwner.app,
-          category: 'caching',
           title: 'HTTP caching checks passed',
           detail:
               '${collected.okCount} caching/MIME/compression probes passed.',
@@ -247,10 +255,9 @@ class CachingHeaderGrader {
   }) {
     final isGitHubPages = detectedPlatform == HostPlatform.githubPages;
     return AuditFinding(
-      id: 'CH-01',
+      id: FindingId.unhashedContent,
       severity: strictContentHash ? FindingSeverity.fail : FindingSeverity.info,
       owner: FindingOwner.app,
-      category: 'caching',
       title: 'Build does not use --web-content-hash',
       detail:
           'Entrypoints use unhashed filenames without precache_manifest.json.',
@@ -271,8 +278,12 @@ class CachingHeaderGrader {
     id: finding.ruleId,
     severity: severity,
     owner: FindingOwner.app,
-    category: 'build',
-    title: '${finding.ruleId} (${finding.path})',
+    title: switch (severity) {
+      FindingSeverity.ok when finding.message.contains('JS-only') =>
+        'JS-only build target allowed (--no-wasm)',
+      FindingSeverity.ok => 'WebAssembly (dart2wasm) build target detected',
+      _ => 'WebAssembly (dart2wasm) build target not detected',
+    },
     detail: finding.message,
   );
 
@@ -314,7 +325,7 @@ class CachingHeaderGrader {
         rawCacheControl: rawCc,
       );
     }
-    if (finding.ruleId == 'F-12') {
+    if (finding.ruleId == FindingId.firebaseFastlyCachePass) {
       return _GradedFinding(
         finding: finding,
         severity: strictContentHash
@@ -325,7 +336,7 @@ class CachingHeaderGrader {
         rawCacheControl: rawCc,
       );
     }
-    if (finding.ruleId == 'F-06') {
+    if (finding.ruleId == FindingId.negativeCache404) {
       return _gradeNegative404(
         finding,
         resp: resp,
@@ -651,10 +662,9 @@ class CachingHeaderGrader {
 
     if (severity == FindingSeverity.fail) {
       return AuditFinding(
-        id: 'CH-HOST-01',
+        id: FindingId.hostLockedCacheControl,
         severity: FindingSeverity.fail,
         owner: FindingOwner.platform,
-        category: 'caching',
         title:
             'GitHub Pages fixed Cache-Control ($observedCc) violates strict '
             '--content-hash rules',
@@ -670,10 +680,9 @@ class CachingHeaderGrader {
 
     if (severity == FindingSeverity.info) {
       return AuditFinding(
-        id: 'CH-HOST-01',
+        id: FindingId.hostLockedCacheControl,
         severity: FindingSeverity.info,
         owner: FindingOwner.platform,
-        category: 'caching',
         title:
             'GitHub Pages fixed Cache-Control ($observedCc) is functional '
             'but optimizable',
@@ -695,10 +704,9 @@ class CachingHeaderGrader {
         ? '${paths.length} path(s) including unhashed artifacts'
         : '${paths.length} unhashed path(s)';
     return AuditFinding(
-      id: 'CH-HOST-01',
+      id: FindingId.hostLockedCacheControl,
       severity: FindingSeverity.warn,
       owner: FindingOwner.platform,
-      category: 'caching',
       title:
           'GitHub Pages fixed Cache-Control ($observedCc) across $scopeLabel',
       detail:
@@ -730,7 +738,6 @@ class CachingHeaderGrader {
     final pathLabel = paths.length == 1
         ? paths.single
         : '${paths.length} paths';
-    final category = _categoryForRule(ruleId);
 
     final copy = _isStrictNonPoisonFail(first)
         ? _strictViolationCopy(
@@ -750,7 +757,6 @@ class CachingHeaderGrader {
       id: ruleId,
       severity: severity,
       owner: FindingOwner.app,
-      category: category,
       title: copy.title,
       detail: copy.detail,
       remediation: copy.remediation,
@@ -912,7 +918,7 @@ class CachingHeaderGrader {
             'no-cache, no-store, or private on Firebase Hosting.',
       ),
       _CacheReason.httpError || _CacheReason.generic => (
-        title: '$ruleId ($pathLabel)',
+        title: '${ruleId.code} ($pathLabel)',
         detail: group.length == 1
             ? first.finding.message
             : '$pathsJoined: ${first.finding.message}',
@@ -972,17 +978,10 @@ class CachingHeaderGrader {
       : 'Serve 404 responses with "Cache-Control: no-cache" or "max-age=0, '
             'must-revalidate".';
 
-  static String _categoryForRule(String ruleId) => switch (ruleId) {
-    'M-01' || 'M-02' => 'http',
-    'C-01' => 'compression',
-    'W-01' => 'build',
-    _ => 'caching',
-  };
-
   static CachingPosture _computePosture(List<AuditFinding> findings) {
     var posture = CachingPosture.optimal;
     for (final f in findings) {
-      if (f.category != 'caching') continue;
+      if (f.category != FindingCategory.caching) continue;
       if (f.severity == FindingSeverity.fail) return CachingPosture.broken;
       if (f.severity == FindingSeverity.warn) {
         posture = CachingPosture.suboptimal;
@@ -996,16 +995,20 @@ class CachingHeaderGrader {
 
   static bool _isHttpError(CheckFinding finding, http.Response? resp) =>
       finding.message.startsWith('Returned HTTP ') ||
-      (resp != null && resp.statusCode >= 400 && finding.ruleId != 'F-06');
+      (resp != null &&
+          resp.statusCode >= 400 &&
+          finding.ruleId != FindingId.negativeCache404);
 
   static bool _isHashedBuildEntrypoint(CheckFinding finding) =>
-      finding.ruleId == 'F-01' ||
-      finding.ruleId == 'F-02' ||
-      (finding.ruleId == 'F-07' && finding.path == 'precache_manifest.json');
+      finding.ruleId == FindingId.indexCacheHeader ||
+      finding.ruleId == FindingId.bootstrapCacheHeader ||
+      (finding.ruleId == FindingId.mutableAssetCacheHeader &&
+          finding.path == 'precache_manifest.json');
 
   static bool _isHashedCacheRule(CheckFinding finding) =>
-      finding.ruleId == 'F-04' ||
-      (finding.ruleId == 'F-03' && _hashedPattern.hasMatch(finding.path));
+      finding.ruleId == FindingId.hashedManifestCacheHeader ||
+      (finding.ruleId == FindingId.hashedAssetCacheHeader &&
+          _hashedPattern.hasMatch(finding.path));
 
   static int? _worstMutableTtl(CacheDirectives cc, CacheDirectives? cdnCc) {
     int? worst;

@@ -310,9 +310,14 @@ void main() {
         coldBoot: coldWithTasks,
         a11y: const A11yProbeSummary(),
       );
-      expect(swFindings.any((AuditFinding f) => f.id == 'PR-BOOT-02'), isFalse);
+      expect(
+        swFindings.any(
+          (AuditFinding f) => f.id == FindingId.probeMainThreadLongTasks,
+        ),
+        isFalse,
+      );
       final swNote = swFindings.firstWhere(
-        (AuditFinding f) => f.id == 'PR-BOOT-03',
+        (AuditFinding f) => f.id == FindingId.probeSoftwareWebGl,
       );
       expect(swNote.owner, FindingOwner.platform);
       expect(swNote.severity, FindingSeverity.info);
@@ -339,7 +344,7 @@ void main() {
         a11y: const A11yProbeSummary(),
       );
       final longTask = hwFindings.firstWhere(
-        (AuditFinding f) => f.id == 'PR-BOOT-02',
+        (AuditFinding f) => f.id == FindingId.probeMainThreadLongTasks,
       );
       expect(longTask.owner, FindingOwner.app);
       expect(longTask.severity, FindingSeverity.warn);
@@ -423,30 +428,51 @@ void main() {
         a11yFocusRequested: true,
       );
 
-      final byId = <String, AuditFinding>{for (final f in findings) f.id: f};
-      expect(byId['PR-RT-01']?.owner, FindingOwner.app);
-      expect(byId['PR-NET-01']?.owner, FindingOwner.app);
-      expect(byId['PR-CH-01']?.owner, FindingOwner.app);
-      expect(byId['PR-CH-02']?.owner, FindingOwner.app);
-      expect(byId['PR-IME-01']?.owner, FindingOwner.app);
-      expect(byId['PR-A11Y-01']?.owner, FindingOwner.app);
-      expect(byId['PR-A11Y-01']?.severity, FindingSeverity.fail);
-      expect(byId['PR-A11Y-02']?.owner, FindingOwner.app);
-      expect(byId['PR-A11Y-03']?.owner, FindingOwner.app);
-      expect(byId['PR-A11Y-04']?.owner, FindingOwner.app);
-      expect(byId['PR-A11Y-05']?.owner, FindingOwner.app);
-
-      expect(byId['PR-A11Y-06']?.owner, FindingOwner.platform);
+      final byId = <FindingId, AuditFinding>{for (final f in findings) f.id: f};
       expect(
-        byId['PR-A11Y-06']?.upstreamIssue,
+        byId[FindingId.probeSkwasmSingleThreaded]?.owner,
+        FindingOwner.app,
+      );
+      expect(
+        byId[FindingId.probeDuplicateFontFetches]?.owner,
+        FindingOwner.app,
+      );
+      expect(
+        byId[FindingId.probeExcessive304Revalidations]?.owner,
+        FindingOwner.app,
+      );
+      expect(
+        byId[FindingId.probeUncachedWarmPayloads]?.owner,
+        FindingOwner.app,
+      );
+      expect(byId[FindingId.probeOffscreenImeTrap]?.owner, FindingOwner.app);
+      expect(byId[FindingId.probeKeyboardFocusTrap]?.owner, FindingOwner.app);
+      expect(
+        byId[FindingId.probeKeyboardFocusTrap]?.severity,
+        FindingSeverity.fail,
+      );
+      expect(byId[FindingId.probeStutteredA11yLabels]?.owner, FindingOwner.app);
+      expect(byId[FindingId.probeUnlabeledInputs]?.owner, FindingOwner.app);
+      expect(byId[FindingId.probeMissingHeadingRole]?.owner, FindingOwner.app);
+      expect(byId[FindingId.probeRootWrappingMenubar]?.owner, FindingOwner.app);
+
+      expect(
+        byId[FindingId.probeSilentReparentBlur]?.owner,
+        FindingOwner.platform,
+      );
+      expect(
+        byId[FindingId.probeSilentReparentBlur]?.upstreamIssue,
         'https://github.com/flutter/flutter/pull/192963',
       );
-      expect(byId['PR-A11Y-07']?.owner, FindingOwner.platform);
       expect(
-        byId['PR-A11Y-07']?.upstreamIssue,
+        byId[FindingId.probeM3FocusContrastCeiling]?.owner,
+        FindingOwner.platform,
+      );
+      expect(
+        byId[FindingId.probeM3FocusContrastCeiling]?.upstreamIssue,
         'https://github.com/flutter/flutter/issues/186044',
       );
-      expect(byId['PR-A11Y-08']?.owner, FindingOwner.app);
+      expect(byId[FindingId.probeFocusContrastLow]?.owner, FindingOwner.app);
     });
 
     test('classifies PR-NET-03, PR-A11Y-10, PR-A11Y-11, 1.06 focus cutoff, '
@@ -550,20 +576,41 @@ void main() {
         finalUrl: 'https://kevmoo.github.io/app/',
         landingServerHeader: 'GitHub.com',
       );
-      final byId = <String, AuditFinding>{for (final f in findings) f.id: f};
+      final byId = <FindingId, AuditFinding>{for (final f in findings) f.id: f};
 
-      expect(byId['PR-RT-01']?.owner, FindingOwner.platform);
-      expect(byId['PR-NET-03']?.owner, FindingOwner.app);
-      expect(byId['PR-NET-03']?.impactBytes, 656000);
-      expect(byId['PR-CH-OK']?.detail, contains('max-age=600'));
-      expect(byId['PR-A11Y-04']?.detail, isNot(contains('table')));
-      expect(byId['PR-A11Y-10']?.owner, FindingOwner.app);
-      expect(byId['PR-A11Y-10']?.detail, contains('wrapped by "Reset"'));
-      expect(byId['PR-A11Y-11']?.owner, FindingOwner.app);
-      expect(byId['PR-A11Y-11']?.detail, contains('45x16px'));
-      expect(byId['PR-A11Y-07']?.detail, contains('1 of 6'));
-      expect(byId['PR-A11Y-08']?.detail, contains('5 control(s)'));
-      expect(byId['PR-A11Y-08']?.detail, contains('and 1 more'));
+      expect(
+        byId[FindingId.probeSkwasmSingleThreaded]?.owner,
+        FindingOwner.platform,
+      );
+      expect(byId[FindingId.probeLargeNonCodeAssets]?.owner, FindingOwner.app);
+      expect(byId[FindingId.probeLargeNonCodeAssets]?.impactBytes, 656000);
+      expect(byId[FindingId.probeWarmCacheOk]?.detail, contains('max-age=600'));
+      expect(
+        byId[FindingId.probeMissingHeadingRole]?.detail,
+        isNot(contains('table')),
+      );
+      expect(
+        byId[FindingId.probeUnlabeledInteractive]?.owner,
+        FindingOwner.app,
+      );
+      expect(
+        byId[FindingId.probeUnlabeledInteractive]?.detail,
+        contains('wrapped by "Reset"'),
+      );
+      expect(byId[FindingId.probeSmallHitTarget]?.owner, FindingOwner.app);
+      expect(byId[FindingId.probeSmallHitTarget]?.detail, contains('45x16px'));
+      expect(
+        byId[FindingId.probeM3FocusContrastCeiling]?.detail,
+        contains('1 of 6'),
+      );
+      expect(
+        byId[FindingId.probeFocusContrastLow]?.detail,
+        contains('5 control(s)'),
+      );
+      expect(
+        byId[FindingId.probeFocusContrastLow]?.detail,
+        contains('and 1 more'),
+      );
     });
 
     test(
@@ -810,7 +857,8 @@ void main() {
           expect(
             report.findings.any(
               (AuditFinding f) =>
-                  f.id == 'PR-NET-01' && f.owner == FindingOwner.app,
+                  f.id == FindingId.probeDuplicateFontFetches &&
+                  f.owner == FindingOwner.app,
             ),
             isTrue,
           );
@@ -890,7 +938,9 @@ void main() {
         );
         expect(trapReport.a11y.keyboardTrapDetected, isTrue);
         expect(
-          trapReport.findings.any((AuditFinding f) => f.id == 'PR-A11Y-01'),
+          trapReport.findings.any(
+            (AuditFinding f) => f.id == FindingId.probeKeyboardFocusTrap,
+          ),
           isTrue,
         );
 
@@ -909,7 +959,8 @@ void main() {
         expect(
           blurReport.findings.any(
             (AuditFinding f) =>
-                f.id == 'PR-A11Y-06' && f.owner == FindingOwner.platform,
+                f.id == FindingId.probeSilentReparentBlur &&
+                f.owner == FindingOwner.platform,
           ),
           isTrue,
         );

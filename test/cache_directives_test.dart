@@ -98,7 +98,8 @@ void main() {
       final report = await checker.analyze();
       final finding = report.findings.firstWhere(
         (CheckFinding f) =>
-            f.path == 'main.dart.10579154.js' && f.ruleId == 'F-03',
+            f.path == 'main.dart.10579154.js' &&
+            f.ruleId == FindingId.hashedAssetCacheHeader,
       );
       expect(finding.severity, Severity.fail);
     });
@@ -114,7 +115,8 @@ void main() {
       );
       final report = await checker.analyze();
       final finding = report.findings.firstWhere(
-        (CheckFinding f) => f.path == 'index.html' && f.ruleId == 'F-01',
+        (CheckFinding f) =>
+            f.path == 'index.html' && f.ruleId == FindingId.indexCacheHeader,
       );
       expect(finding.severity, Severity.fail);
     });
@@ -128,7 +130,8 @@ void main() {
       );
       final report = await checker.analyze();
       final finding = report.findings.firstWhere(
-        (CheckFinding f) => f.path == 'index.html' && f.ruleId == 'F-01',
+        (CheckFinding f) =>
+            f.path == 'index.html' && f.ruleId == FindingId.indexCacheHeader,
       );
       expect(finding.severity, Severity.ok);
       expect(
@@ -149,7 +152,8 @@ void main() {
       );
       final report = await checker.analyze();
       final finding = report.findings.firstWhere(
-        (CheckFinding f) => f.path == 'index.html' && f.ruleId == 'F-01',
+        (CheckFinding f) =>
+            f.path == 'index.html' && f.ruleId == FindingId.indexCacheHeader,
       );
       expect(finding.severity, Severity.fail);
     });
@@ -163,7 +167,8 @@ void main() {
       final report = await checker.analyze();
       final finding = report.findings.firstWhere(
         (CheckFinding f) =>
-            f.path == 'main.dart.10579154.js' && f.ruleId == 'F-03',
+            f.path == 'main.dart.10579154.js' &&
+            f.ruleId == FindingId.hashedAssetCacheHeader,
       );
       expect(finding.severity, Severity.warn);
     });
@@ -181,7 +186,8 @@ void main() {
         final report = await checker.analyze();
         final finding = report.findings.firstWhere(
           (CheckFinding f) =>
-              f.path == 'main.dart.10579154.js' && f.ruleId == 'F-03',
+              f.path == 'main.dart.10579154.js' &&
+              f.ruleId == FindingId.hashedAssetCacheHeader,
         );
         expect(finding.severity, Severity.fail);
       },

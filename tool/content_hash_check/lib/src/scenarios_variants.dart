@@ -841,7 +841,9 @@ class CacheCheckDogfoodScenario extends Scenario {
       warnStep.check(
         'emits W-01 warning when Wasm is missing',
         warnReport.findings.any(
-          (CheckFinding f) => f.ruleId == 'W-01' && f.severity == Severity.warn,
+          (CheckFinding f) =>
+              f.ruleId == FindingId.wasmBuildTarget &&
+              f.severity == Severity.warn,
         ),
         warnReport.findings.map((CheckFinding f) => f.toString()).join(' | '),
       );
@@ -928,21 +930,22 @@ class CacheCheckDogfoodScenario extends Scenario {
     CheckReport report, {
     required bool hasPrecacheManifest,
   }) {
-    for (final String ruleId in <String>[
-      'W-01',
-      'M-01',
-      'M-02',
-      'F-03',
-      'F-05',
-      if (hasPrecacheManifest) ...<String>['F-07', 'F-08'],
+    for (final FindingId ruleId in <FindingId>[
+      FindingId.wasmBuildTarget,
+      FindingId.wasmMimeType,
+      FindingId.javascriptMimeType,
+      FindingId.hashedAssetCacheHeader,
+      FindingId.spaRewritePoisoning,
+      FindingId.mutableAssetCacheHeader,
+      FindingId.precacheManifestIntegrity,
     ]) {
       final bool hasOk = report.findings.any(
         (CheckFinding f) => f.ruleId == ruleId && f.severity == Severity.ok,
       );
       step.check(
-        '$ruleId is Severity.ok',
+        '${ruleId.code} is Severity.ok',
         hasOk,
-        hasOk ? '' : 'missing $ruleId ok',
+        hasOk ? '' : 'missing ${ruleId.code} ok',
       );
     }
   }

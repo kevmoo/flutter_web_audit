@@ -151,18 +151,16 @@ void main() {
         ),
         findings: <AuditFinding>[
           AuditFinding(
-            id: 'PR-A11Y-02',
+            id: FindingId.probeStutteredA11yLabels,
             severity: FindingSeverity.warn,
             owner: FindingOwner.app,
-            category: 'accessibility',
             title: 'Stuttered label',
             detail: 'Duplicate aria-label text detected.',
           ),
           AuditFinding(
-            id: 'PR-BOOT-03',
+            id: FindingId.probeSoftwareWebGl,
             severity: FindingSeverity.info,
             owner: FindingOwner.platform,
-            category: 'runtime',
             title: 'Software renderer long tasks downgraded',
             detail: 'Headless Chrome used SwiftShader.',
           ),

@@ -26,11 +26,21 @@ class AuditReport {
       resolvedStaticReport ?? staticReport;
 
   /// All findings combined across Tier 0 and Tier 1.
-  List<AuditFinding> get findings => <AuditFinding>[
-    ...staticReport.findings,
-    ...?resolvedStaticReport?.findings,
-    ...probeReport.findings,
-  ];
+  ///
+  /// Any static finding superseded by a Tier 1 runtime finding (via
+  /// [FindingId.supersedes]) is omitted from the merged list while remaining
+  /// intact under `static_audit`.
+  List<AuditFinding> get findings {
+    final suppressed = <FindingId>{
+      for (final f in probeReport.findings) ...f.id.supersedes,
+    };
+    bool keep(AuditFinding f) => !suppressed.contains(f.id);
+    return <AuditFinding>[
+      ...staticReport.findings.where(keep),
+      ...?resolvedStaticReport?.findings.where(keep),
+      ...probeReport.findings,
+    ];
+  }
 
   bool get hasFailures =>
       findings.any((AuditFinding f) => f.severity == FindingSeverity.fail);

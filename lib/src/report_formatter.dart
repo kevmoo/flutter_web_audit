@@ -414,7 +414,7 @@ class ReportFormatter {
       final impact = f.impactBytes != null
           ? ' (${_formatBytes(f.impactBytes)})'
           : '';
-      buf.writeln('- $icon **[${f.id}] ${f.title}**$impact: ${f.detail}');
+      buf.writeln('- $icon **[${f.id.code}] ${f.title}**$impact: ${f.detail}');
       if (f.remediation != null) {
         buf.writeln('  - Remediation: ${f.remediation}');
       }

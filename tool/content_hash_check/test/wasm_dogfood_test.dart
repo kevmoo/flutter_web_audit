@@ -135,7 +135,9 @@ void main() {
         expect(allowedJsReport.hasWarnings, isFalse);
         expect(
           allowedJsReport.findings.any(
-            (CheckFinding f) => f.ruleId == 'W-01' && f.severity == Severity.ok,
+            (CheckFinding f) =>
+                f.ruleId == FindingId.wasmBuildTarget &&
+                f.severity == Severity.ok,
           ),
           isTrue,
         );
@@ -148,7 +150,8 @@ void main() {
         expect(
           defaultWarnReport.findings.any(
             (CheckFinding f) =>
-                f.ruleId == 'W-01' && f.severity == Severity.warn,
+                f.ruleId == FindingId.wasmBuildTarget &&
+                f.severity == Severity.warn,
           ),
           isTrue,
         );
@@ -176,14 +179,14 @@ void main() {
         ).analyze();
         expect(fbRulesReport.hasErrors, isFalse);
         expect(fbRulesReport.hasWarnings, isFalse);
-        for (final String ruleId in <String>[
-          'W-01',
-          'M-01',
-          'M-02',
-          'F-03',
-          'F-05',
-          'F-07',
-          'F-08',
+        for (final FindingId ruleId in <FindingId>[
+          FindingId.wasmBuildTarget,
+          FindingId.wasmMimeType,
+          FindingId.javascriptMimeType,
+          FindingId.hashedAssetCacheHeader,
+          FindingId.spaRewritePoisoning,
+          FindingId.mutableAssetCacheHeader,
+          FindingId.precacheManifestIntegrity,
         ]) {
           expect(
             fbRulesReport.findings.any(
@@ -191,7 +194,8 @@ void main() {
                   f.ruleId == ruleId && f.severity == Severity.ok,
             ),
             isTrue,
-            reason: 'Expected $ruleId to be Severity.ok under firebaseRules',
+            reason:
+                'Expected ${ruleId.code} to be Severity.ok under firebaseRules',
           );
         }
 
@@ -204,7 +208,8 @@ void main() {
         expect(
           naiveLongReport.findings.any(
             (CheckFinding f) =>
-                f.ruleId == 'F-01' && f.severity == Severity.error,
+                f.ruleId == FindingId.indexCacheHeader &&
+                f.severity == Severity.error,
           ),
           isTrue,
         );
@@ -218,7 +223,8 @@ void main() {
         expect(
           fbDefaultReport.findings.any(
             (CheckFinding f) =>
-                f.ruleId == 'F-03' && f.severity == Severity.error,
+                f.ruleId == FindingId.hashedAssetCacheHeader &&
+                f.severity == Severity.error,
           ),
           isTrue,
         );
@@ -232,7 +238,7 @@ void main() {
         expect(
           spaTrapReport.findings.any(
             (CheckFinding f) =>
-                f.ruleId == 'F-05' &&
+                f.ruleId == FindingId.spaRewritePoisoning &&
                 f.path == 'main.dart.00000000.js' &&
                 f.severity == Severity.error,
           ),
@@ -241,7 +247,7 @@ void main() {
         expect(
           spaTrapReport.findings.any(
             (CheckFinding f) =>
-                f.ruleId == 'F-05' &&
+                f.ruleId == FindingId.spaRewritePoisoning &&
                 f.path == 'main.dart.00000000.wasm' &&
                 f.severity == Severity.error,
           ),
@@ -257,7 +263,7 @@ void main() {
         expect(
           trap404Report.findings.any(
             (CheckFinding f) =>
-                f.ruleId == 'F-06' &&
+                f.ruleId == FindingId.negativeCache404 &&
                 f.path == 'main.dart.00000000.js' &&
                 f.severity == Severity.error,
           ),
@@ -266,7 +272,7 @@ void main() {
         expect(
           trap404Report.findings.any(
             (CheckFinding f) =>
-                f.ruleId == 'F-06' &&
+                f.ruleId == FindingId.negativeCache404 &&
                 f.path == 'main.dart.00000000.wasm' &&
                 f.severity == Severity.error,
           ),
@@ -340,14 +346,16 @@ _flutter.buildConfig = {
         expect(
           brokenReport.findings.any(
             (CheckFinding f) =>
-                f.ruleId == 'F-01' && f.severity == Severity.fail,
+                f.ruleId == FindingId.indexCacheHeader &&
+                f.severity == Severity.fail,
           ),
           isTrue,
         );
         expect(
           brokenReport.findings.any(
             (CheckFinding f) =>
-                f.ruleId == 'F-02' && f.severity == Severity.fail,
+                f.ruleId == FindingId.bootstrapCacheHeader &&
+                f.severity == Severity.fail,
           ),
           isTrue,
         );
@@ -362,7 +370,7 @@ _flutter.buildConfig = {
         expect(
           staleManifestReport.findings.any(
             (CheckFinding f) =>
-                f.ruleId == 'F-08' &&
+                f.ruleId == FindingId.precacheManifestIntegrity &&
                 f.severity == Severity.fail &&
                 f.message.contains('unhashed deployment'),
           ),

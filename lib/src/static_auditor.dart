@@ -222,10 +222,9 @@ class StaticAuditor {
     );
     findings.add(
       AuditFinding(
-        id: 'HTTP-01',
+        id: FindingId.landingHttpError,
         severity: FindingSeverity.fail,
         owner: FindingOwner.app,
-        category: 'http',
         title: 'Landing URL returned HTTP ${landingResp.statusCode}',
         detail:
             '${landingResp.finalUri} responded with HTTP '
@@ -292,10 +291,9 @@ class StaticAuditor {
     if (wrapper.hasRocketLoader) {
       findings.add(
         AuditFinding(
-          id: 'WR-02',
+          id: FindingId.cloudflareRocketLoader,
           severity: FindingSeverity.warn,
           owner: FindingOwner.app,
-          category: 'wrapper',
           title: 'Cloudflare Rocket Loader detected',
           detail:
               'Landing HTML includes Rocket Loader '
@@ -315,10 +313,9 @@ class StaticAuditor {
           : '';
       findings.add(
         AuditFinding(
-          id: 'WR-03',
+          id: FindingId.wrapperNeedsTier1,
           severity: FindingSeverity.info,
           owner: FindingOwner.app,
-          category: 'wrapper',
           title: 'Non-standalone wrapper requires Tier 1 resolution',
           detail:
               'Landing HTML classified as "${wrapper.kind.wireName}"$hint; '
@@ -343,10 +340,9 @@ class StaticAuditor {
     ];
     findings.add(
       AuditFinding(
-        id: 'WR-01',
+        id: FindingId.wrapperIframeEmbed,
         severity: FindingSeverity.warn,
         owner: FindingOwner.app,
-        category: 'wrapper',
         title: 'Eager or inert iframe embed in landing HTML',
         detail: 'Iframe "${iframe.src}" is ${notes.join(' and ')}.',
         remediation:
@@ -389,10 +385,9 @@ class StaticAuditor {
     if (config.useLocalCanvasKit == false) {
       findings.add(
         const AuditFinding(
-          id: 'CK-01',
+          id: FindingId.externalCdnCanvasKit,
           severity: FindingSeverity.info,
           owner: FindingOwner.app,
-          category: 'build',
           title: 'External CDN CanvasKit/Skwasm runtime',
           detail:
               'useLocalCanvasKit is false; runtime binaries load from a '
@@ -413,10 +408,9 @@ class StaticAuditor {
     if (config.forceSingleThreadedSkwasm) {
       findings.add(
         const AuditFinding(
-          id: 'HD-02',
+          id: FindingId.skwasmForcedSingleThreaded,
           severity: FindingSeverity.info,
           owner: FindingOwner.app,
-          category: 'headers',
           title: 'Skwasm forced to single-threaded mode',
           detail:
               'forceSingleThreadedSkwasm is enabled; Skwasm runs on the main '
@@ -430,10 +424,9 @@ class StaticAuditor {
         headers.detectedPlatform == HostPlatform.githubPages.name;
     findings.add(
       AuditFinding(
-        id: 'HD-01',
+        id: FindingId.missingCoopCoep,
         severity: FindingSeverity.warn,
         owner: isGitHubPages ? FindingOwner.platform : FindingOwner.app,
-        category: 'headers',
         title: 'Missing COOP/COEP headers for multi-threaded Skwasm',
         detail:
             'COOP="${headers.coop ?? 'missing'}", '
@@ -462,10 +455,9 @@ class StaticAuditor {
     if (htmlMatch != null && !_htmlLangAttr.hasMatch(htmlMatch.group(0)!)) {
       findings.add(
         const AuditFinding(
-          id: 'A11Y-HTML-01',
+          id: FindingId.missingHtmlLang,
           severity: FindingSeverity.warn,
           owner: FindingOwner.app,
-          category: 'a11y',
           title: 'Missing lang attribute on <html> element (WCAG 3.1.1)',
           detail:
               'Landing index.html opens <html> without a lang attribute '
@@ -484,10 +476,9 @@ class StaticAuditor {
         !_gstaticPreconnect.hasMatch(indexHtml)) {
       findings.add(
         const AuditFinding(
-          id: 'NET-01',
+          id: FindingId.missingGstaticPreconnect,
           severity: FindingSeverity.info,
           owner: FindingOwner.app,
-          category: 'network',
           title: 'Missing preconnect hint for gstatic.com CanvasKit/Skwasm CDN',
           detail:
               'flutter_bootstrap.js loads CanvasKit/Skwasm from '
@@ -503,10 +494,9 @@ class StaticAuditor {
     if (_defaultFlutterDescription.hasMatch(indexHtml)) {
       findings.add(
         const AuditFinding(
-          id: 'META-01',
+          id: FindingId.defaultTemplateMetadata,
           severity: FindingSeverity.info,
           owner: FindingOwner.app,
-          category: 'metadata',
           title: 'Default Flutter template description in index.html',
           detail:
               'Landing HTML still contains the default template '
@@ -527,10 +517,9 @@ class StaticAuditor {
     if (viewportMatch == null) {
       findings.add(
         const AuditFinding(
-          id: 'A11Y-HTML-02',
+          id: FindingId.viewportZoomRestriction,
           severity: FindingSeverity.info,
           owner: FindingOwner.app,
-          category: 'a11y',
           title: 'Missing static <meta name="viewport"> in index.html',
           detail:
               'Without a static viewport meta tag, Flutter Web dynamically '
@@ -546,10 +535,9 @@ class StaticAuditor {
     if (_viewportZoomBlocked.hasMatch(viewportMatch.group(0)!)) {
       findings.add(
         const AuditFinding(
-          id: 'A11Y-HTML-02',
+          id: FindingId.viewportZoomRestriction,
           severity: FindingSeverity.warn,
           owner: FindingOwner.app,
-          category: 'a11y',
           title: 'Viewport meta disables pinch-zoom (WCAG 1.4.4)',
           detail:
               'Static <meta name="viewport"> sets user-scalable=no or '
@@ -669,10 +657,9 @@ class StaticAuditor {
         localRuntimes.every((PayloadSizeEntry e) => e.brotliWireBytes == null);
     findings.add(
       AuditFinding(
-        id: 'SZ-03',
+        id: FindingId.unusedLocalCanvasKit,
         severity: FindingSeverity.info,
         owner: FindingOwner.app,
-        category: 'size',
         title:
             'Unused local canvaskit/ artifacts deployed alongside CDN runtime',
         detail:
@@ -685,7 +672,6 @@ class StaticAuditor {
                   'engine binaries).'
             : 'Remove unused local canvaskit/ files from the deployed bundle, '
                   'or set useLocalCanvasKit: true to self-host.',
-        impactBytes: totalDecoded > 0 ? totalDecoded : null,
       ),
     );
   }
@@ -760,10 +746,9 @@ class StaticAuditor {
     if (wireOk && !isCompressed && wire.wireBytes > 1024) {
       findings.add(
         AuditFinding(
-          id: 'SZ-02',
+          id: FindingId.uncompressedSelfHostedEngine,
           severity: FindingSeverity.warn,
           owner: FindingOwner.app,
-          category: 'size',
           title: 'Uncompressed self-hosted engine Wasm ($relPath)',
           detail:
               '$relPath (${wire.wireBytes} bytes) served without Brotli or '
@@ -821,10 +806,9 @@ class StaticAuditor {
       final mib = (wireBytes / (1024 * 1024)).toStringAsFixed(2);
       findings.add(
         AuditFinding(
-          id: 'SZ-01',
+          id: FindingId.largeMainWasmPayload,
           severity: FindingSeverity.warn,
           owner: FindingOwner.app,
-          category: 'size',
           title: 'Large main Wasm payload ($mib MiB $wireLabel)',
           detail:
               '${wasmEntry.path} transfers $wireBytes bytes over $wireLabel '
@@ -849,10 +833,9 @@ class StaticAuditor {
     if (!result.valid) {
       findings.add(
         AuditFinding(
-          id: 'WI-00',
+          id: FindingId.invalidWasmBinary,
           severity: FindingSeverity.fail,
           owner: FindingOwner.app,
-          category: 'wasm',
           title: 'Invalid WebAssembly binary',
           detail:
               result.error ?? 'main Wasm artifact failed binary validation.',
@@ -876,10 +859,9 @@ class StaticAuditor {
     if (result.unstrippedNameSectionBytes > 0) {
       findings.add(
         AuditFinding(
-          id: 'WI-01',
+          id: FindingId.unstrippedWasmNameSection,
           severity: FindingSeverity.warn,
           owner: FindingOwner.app,
-          category: 'wasm',
           title: 'Unstripped Wasm Custom(name) debug section',
           detail:
               'Custom(name) section adds ${result.unstrippedNameSectionBytes} '
@@ -894,10 +876,9 @@ class StaticAuditor {
     if (!result.usesJsStringBuiltins) {
       findings.add(
         const AuditFinding(
-          id: 'WI-02',
+          id: FindingId.missingJsStringBuiltins,
           severity: FindingSeverity.info,
           owner: FindingOwner.platform,
-          category: 'wasm',
           title: 'wasm:js-string builtins not detected',
           detail:
               'Binary does not import wasm:js-string builtins; string interop '
@@ -908,10 +889,9 @@ class StaticAuditor {
     if (result.usesJsTagExceptionHandling) {
       findings.add(
         const AuditFinding(
-          id: 'WI-03',
+          id: FindingId.wasmJsTagExceptions,
           severity: FindingSeverity.info,
           owner: FindingOwner.platform,
-          category: 'wasm',
           title: 'Wasm JS Tag exception handling active',
           detail:
               'Binary imports a WebAssembly Tag (0x04) for JS exception '
@@ -928,10 +908,9 @@ class StaticAuditor {
     if (bloat.embeddedTtfCount > 0) {
       findings.add(
         AuditFinding(
-          id: 'WI-04',
+          id: FindingId.embeddedWasmFonts,
           severity: FindingSeverity.warn,
           owner: FindingOwner.app,
-          category: 'wasm',
           title: 'Base64-embedded TTF/OTF font(s) inside Wasm',
           detail:
               'Detected ${bloat.embeddedTtfCount} embedded font blob(s) inside '
@@ -946,10 +925,9 @@ class StaticAuditor {
     } else if (bloat.base64BlobCount > 0) {
       findings.add(
         AuditFinding(
-          id: 'WI-05',
+          id: FindingId.embeddedWasmBase64Blobs,
           severity: FindingSeverity.warn,
           owner: FindingOwner.app,
-          category: 'wasm',
           title: 'Large base64 blob(s) embedded inside Wasm',
           detail:
               'Found ${bloat.base64BlobCount} base64 string(s) totaling '
@@ -965,12 +943,11 @@ class StaticAuditor {
     if (bloat.svgPathCount > 0 && bloat.svgPathBytes >= _svgInfoBytes) {
       findings.add(
         AuditFinding(
-          id: 'WI-06',
+          id: FindingId.embeddedWasmSvgPaths,
           severity: bloat.svgPathBytes >= _svgWarnBytes
               ? FindingSeverity.warn
               : FindingSeverity.info,
           owner: FindingOwner.app,
-          category: 'wasm',
           title: 'Inline SVG path data inside Wasm',
           detail:
               'Found ${bloat.svgPathCount} SVG path string(s) totaling '
@@ -986,10 +963,9 @@ class StaticAuditor {
     if (bloat.grammarClusterCount > 0) {
       findings.add(
         AuditFinding(
-          id: 'WI-07',
+          id: FindingId.embeddedWasmSyntaxGrammar,
           severity: FindingSeverity.warn,
           owner: FindingOwner.app,
-          category: 'wasm',
           title: 'Eager syntax-highlighter or grammar cluster in Wasm',
           detail:
               'Detected ${bloat.grammarClusterCount} grammar/highlighter '
@@ -1004,10 +980,9 @@ class StaticAuditor {
     if (bloat.platformTableBytes > 0) {
       findings.add(
         AuditFinding(
-          id: 'WI-09',
+          id: FindingId.engineWasmUnicodeTables,
           severity: FindingSeverity.info,
           owner: FindingOwner.platform,
-          category: 'wasm',
           title: 'Flutter Web engine Unicode/font-fallback tables in Wasm',
           detail:
               '${bloat.platformTableCount} Flutter Web engine lookup table(s) '
@@ -1022,10 +997,9 @@ class StaticAuditor {
     if (bloat.appImportedStringBytes >= _largeImportedStringsBytes) {
       findings.add(
         AuditFinding(
-          id: 'WI-08',
+          id: FindingId.largeAppWasmStrings,
           severity: FindingSeverity.info,
           owner: FindingOwner.app,
-          category: 'wasm',
           title: 'Large app importedStringConstants footprint',
           detail:
               '${bloat.appImportedStringBytes} app string constant bytes '
@@ -1086,10 +1060,9 @@ class StaticAuditor {
     if (parsed.assets.length > 6 || totalWireBytes > _largeFontTotalBytes) {
       findings.add(
         AuditFinding(
-          id: 'FN-01',
+          id: FindingId.heavyEagerFontManifest,
           severity: FindingSeverity.warn,
           owner: FindingOwner.app,
-          category: 'fonts',
           title: 'Heavy eager FontManifest.json footprint',
           detail:
               '${parsed.familyCount} families / ${parsed.assets.length} font '
@@ -1241,10 +1214,9 @@ class StaticAuditor {
           : '';
       findings.add(
         AuditFinding(
-          id: 'SM-01',
+          id: FindingId.publicSourceMaps,
           severity: FindingSeverity.warn,
           owner: FindingOwner.app,
-          category: 'sourcemaps',
           title: 'Publicly reachable source map for ${probe.artifactPath}',
           detail:
               'HEAD ${probe.resolvedUrl} returned HTTP '
@@ -1252,29 +1224,22 @@ class StaticAuditor {
           remediation:
               'Remove .map files from public hosting or restrict access to '
               'internal symbolication tooling.',
-          impactBytes: probe.contentLengthBytes,
         ),
       );
       return;
     }
 
-    var totalBytes = 0;
-    for (final p in reachable) {
-      totalBytes += p.contentLengthBytes ?? 0;
-    }
     final summary = reachable.map(_formatSourceMapItem).join(', ');
     findings.add(
       AuditFinding(
-        id: 'SM-01',
+        id: FindingId.publicSourceMaps,
         severity: FindingSeverity.warn,
         owner: FindingOwner.app,
-        category: 'sourcemaps',
         title: 'Publicly reachable source maps (${reachable.length} files)',
         detail: 'Public HTTP 200 source maps: $summary.',
         remediation:
             'Remove .map files from public hosting or restrict access to '
             'internal symbolication tooling.',
-        impactBytes: totalBytes > 0 ? totalBytes : null,
       ),
     );
   }

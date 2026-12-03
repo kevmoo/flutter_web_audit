@@ -72,7 +72,7 @@ void main() {
       expect(
         badReport.findings.any(
           (CheckFinding f) =>
-              f.ruleId == 'F-04' &&
+              f.ruleId == FindingId.hashedManifestCacheHeader &&
               f.path == 'assets/AssetManifest.bin.a1b2c3d4.json' &&
               f.severity == Severity.fail,
         ),
@@ -89,7 +89,7 @@ void main() {
       expect(
         goodReport.findings.any(
           (CheckFinding f) =>
-              f.ruleId == 'F-04' &&
+              f.ruleId == FindingId.hashedManifestCacheHeader &&
               f.path == 'assets/AssetManifest.bin.a1b2c3d4.json' &&
               f.severity == Severity.ok,
         ),
@@ -158,7 +158,7 @@ void main() {
       expect(
         report.findings.any(
           (CheckFinding f) =>
-              f.ruleId == 'F-07' &&
+              f.ruleId == FindingId.mutableAssetCacheHeader &&
               f.path == 'assets/AssetManifest.bin.json' &&
               f.severity == Severity.fail,
         ),
@@ -225,7 +225,7 @@ void main() {
       expect(
         cdnReport.findings.any(
           (CheckFinding f) =>
-              f.ruleId == 'F-07' &&
+              f.ruleId == FindingId.mutableAssetCacheHeader &&
               f.path == 'assets/AssetManifest.bin.json' &&
               f.severity == Severity.fail,
         ),
@@ -301,13 +301,16 @@ void main() {
       expect(badReport.hasFailures, isTrue);
       expect(
         badReport.findings.any(
-          (CheckFinding f) => f.ruleId == 'M-01' && f.severity == Severity.fail,
+          (CheckFinding f) =>
+              f.ruleId == FindingId.wasmMimeType && f.severity == Severity.fail,
         ),
         isTrue,
       );
       expect(
         badReport.findings.any(
-          (CheckFinding f) => f.ruleId == 'M-02' && f.severity == Severity.fail,
+          (CheckFinding f) =>
+              f.ruleId == FindingId.javascriptMimeType &&
+              f.severity == Severity.fail,
         ),
         isTrue,
       );
@@ -323,7 +326,8 @@ void main() {
       expect(
         goodReport.findings.any(
           (CheckFinding f) =>
-              (f.ruleId == 'M-01' || f.ruleId == 'M-02') &&
+              (f.ruleId == FindingId.wasmMimeType ||
+                  f.ruleId == FindingId.javascriptMimeType) &&
               f.severity == Severity.fail,
         ),
         isFalse,
@@ -388,7 +392,8 @@ void main() {
         expect(
           missingCompression.findings.any(
             (CheckFinding f) =>
-                f.ruleId == 'C-01' && f.severity == Severity.warn,
+                f.ruleId == FindingId.payloadCompression &&
+                f.severity == Severity.warn,
           ),
           isTrue,
         );
@@ -400,7 +405,8 @@ void main() {
         expect(
           missingVary.findings.any(
             (CheckFinding f) =>
-                f.ruleId == 'C-02' && f.severity == Severity.warn,
+                f.ruleId == FindingId.varyAcceptEncoding &&
+                f.severity == Severity.warn,
           ),
           isTrue,
         );
@@ -412,7 +418,8 @@ void main() {
         expect(
           goodCompression.findings.any(
             (CheckFinding f) =>
-                (f.ruleId == 'C-01' || f.ruleId == 'C-02') &&
+                (f.ruleId == FindingId.payloadCompression ||
+                    f.ruleId == FindingId.varyAcceptEncoding) &&
                 f.severity == Severity.warn,
           ),
           isFalse,
@@ -483,7 +490,9 @@ void main() {
       ).analyze();
       expect(
         status200OnIfNoneMatch.findings.any(
-          (CheckFinding f) => f.ruleId == 'R-02' && f.severity == Severity.warn,
+          (CheckFinding f) =>
+              f.ruleId == FindingId.conditionalRevalidation304 &&
+              f.severity == Severity.warn,
         ),
         isTrue,
       );
@@ -495,7 +504,9 @@ void main() {
       ).analyze();
       expect(
         status304OnIfNoneMatch.findings.any(
-          (CheckFinding f) => f.ruleId == 'R-02' && f.severity == Severity.ok,
+          (CheckFinding f) =>
+              f.ruleId == FindingId.conditionalRevalidation304 &&
+              f.severity == Severity.ok,
         ),
         isTrue,
       );
@@ -560,7 +571,8 @@ void main() {
         expect(
           report.findings.any(
             (CheckFinding f) =>
-                f.ruleId == 'F-05' && f.severity == Severity.fail,
+                f.ruleId == FindingId.spaRewritePoisoning &&
+                f.severity == Severity.fail,
           ),
           isTrue,
         );
@@ -604,7 +616,7 @@ void main() {
       expect(
         report.findings.any(
           (CheckFinding f) =>
-              f.ruleId == 'F-05' &&
+              f.ruleId == FindingId.spaRewritePoisoning &&
               f.path == 'flutter_bootstrap.js' &&
               f.severity == Severity.fail,
         ),
@@ -614,7 +626,9 @@ void main() {
             'F-05',
       );
       expect(
-        report.findings.any((CheckFinding f) => f.ruleId == 'F-02'),
+        report.findings.any(
+          (CheckFinding f) => f.ruleId == FindingId.bootstrapCacheHeader,
+        ),
         isFalse,
         reason:
             'flutter_bootstrap.js returning 200 text/html must not be '
@@ -623,7 +637,7 @@ void main() {
       expect(
         report.findings.any(
           (CheckFinding f) =>
-              f.ruleId == 'F-05' &&
+              f.ruleId == FindingId.spaRewritePoisoning &&
               f.path == 'assets/AssetManifest.bin.json' &&
               f.severity == Severity.fail,
         ),
@@ -633,7 +647,9 @@ void main() {
             'fail with F-05',
       );
       expect(
-        report.findings.any((CheckFinding f) => f.ruleId == 'F-07'),
+        report.findings.any(
+          (CheckFinding f) => f.ruleId == FindingId.mutableAssetCacheHeader,
+        ),
         isFalse,
         reason:
             'assets/AssetManifest.bin.json returning 200 text/html must '
@@ -707,21 +723,25 @@ void main() {
 
       expect(
         report2.findings.any(
-          (CheckFinding f) => f.ruleId == 'F-02' && f.severity == Severity.ok,
+          (CheckFinding f) =>
+              f.ruleId == FindingId.bootstrapCacheHeader &&
+              f.severity == Severity.ok,
         ),
         isTrue,
       );
       expect(
         report2.findings.any(
           (CheckFinding f) =>
-              f.ruleId == 'F-05' &&
+              f.ruleId == FindingId.spaRewritePoisoning &&
               f.path == 'assets/AssetManifest.bin.json' &&
               f.severity == Severity.fail,
         ),
         isTrue,
       );
       expect(
-        report2.findings.any((CheckFinding f) => f.ruleId == 'F-07'),
+        report2.findings.any(
+          (CheckFinding f) => f.ruleId == FindingId.mutableAssetCacheHeader,
+        ),
         isFalse,
       );
     });
@@ -779,7 +799,9 @@ void main() {
       expect(badReport.hasFailures, isTrue);
       expect(
         badReport.findings.any(
-          (CheckFinding f) => f.ruleId == 'F-06' && f.severity == Severity.fail,
+          (CheckFinding f) =>
+              f.ruleId == FindingId.negativeCache404 &&
+              f.severity == Severity.fail,
         ),
         isTrue,
       );
@@ -791,7 +813,9 @@ void main() {
       ).analyze();
       expect(
         goodReport.findings.any(
-          (CheckFinding f) => f.ruleId == 'F-06' && f.severity == Severity.ok,
+          (CheckFinding f) =>
+              f.ruleId == FindingId.negativeCache404 &&
+              f.severity == Severity.ok,
         ),
         isTrue,
       );
@@ -851,7 +875,7 @@ void main() {
       expect(report.detectedPlatform, HostPlatform.firebase);
       expect(report.hasFailures, isFalse);
       final f12 = report.findings.firstWhere(
-        (CheckFinding f) => f.ruleId == 'F-12',
+        (CheckFinding f) => f.ruleId == FindingId.firebaseFastlyCachePass,
       );
       expect(f12.severity, Severity.warn);
       expect(f12.message, contains('return(pass)'));
@@ -910,7 +934,9 @@ void main() {
         ).analyze();
         expect(report.detectedPlatform, HostPlatform.generic);
         expect(
-          report.findings.where((CheckFinding f) => f.ruleId == 'F-12'),
+          report.findings.where(
+            (CheckFinding f) => f.ruleId == FindingId.firebaseFastlyCachePass,
+          ),
           isEmpty,
         );
       },
@@ -968,7 +994,7 @@ void main() {
         expect(
           badJsReport.findings.any(
             (CheckFinding f) =>
-                f.ruleId == 'M-02' &&
+                f.ruleId == FindingId.javascriptMimeType &&
                 f.path == 'main.dart.10579154.js' &&
                 f.severity == Severity.fail,
           ),
@@ -1038,7 +1064,7 @@ void main() {
         expect(
           report.findings.any(
             (CheckFinding f) =>
-                f.ruleId == 'F-03' &&
+                f.ruleId == FindingId.hashedAssetCacheHeader &&
                 f.path == 'main.dart.js' &&
                 f.severity == Severity.fail,
           ),
@@ -1047,7 +1073,7 @@ void main() {
         expect(
           report.findings.any(
             (CheckFinding f) =>
-                f.ruleId == 'F-07' &&
+                f.ruleId == FindingId.mutableAssetCacheHeader &&
                 f.path == 'assets/AssetManifest.bin.json' &&
                 f.severity == Severity.fail,
           ),

@@ -113,14 +113,14 @@ void main() {
             reason: report.findings.map((f) => f.toString()).join('\n'),
           );
 
-          for (final String ruleId in <String>[
-            'W-01',
-            'M-01',
-            'M-02',
-            'F-03',
-            'F-05',
-            'F-06',
-            'C-01',
+          for (final FindingId ruleId in <FindingId>[
+            FindingId.wasmBuildTarget,
+            FindingId.wasmMimeType,
+            FindingId.javascriptMimeType,
+            FindingId.hashedAssetCacheHeader,
+            FindingId.spaRewritePoisoning,
+            FindingId.negativeCache404,
+            FindingId.payloadCompression,
           ]) {
             expect(
               report.findings.any(
@@ -128,7 +128,9 @@ void main() {
                     f.ruleId == ruleId && f.severity == Severity.ok,
               ),
               isTrue,
-              reason: 'Expected $ruleId to be Severity.ok against superstatic',
+              reason:
+                  'Expected ${ruleId.code} to be Severity.ok against '
+                  'superstatic',
             );
           }
         } finally {
