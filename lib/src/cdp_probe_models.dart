@@ -386,21 +386,12 @@ class KeyboardStep {
   /// Stable identity string for comparing focus movement across steps.
   String get targetKey => '$tag|$id|$role|$ariaLabel|$x,$y';
 
-  String get displayLabel {
-    final parts = <String>[
-      if (id.isNotEmpty) '$tag#$id' else tag,
-      if (role.isNotEmpty) 'role=$role',
-      if (ariaLabel.isNotEmpty) '"$ariaLabel"',
-    ];
-    return parts.join(' ');
-  }
+  String get displayLabel =>
+      _formatElementLabel(tag: tag, id: id, role: role, ariaLabel: ariaLabel);
 
   Map<String, Object?> toJson() => <String, Object?>{
     'key': key,
-    'tag': tag,
-    if (id.isNotEmpty) 'id': id,
-    if (role.isNotEmpty) 'role': role,
-    if (ariaLabel.isNotEmpty) 'aria_label': ariaLabel,
+    ..._elementMetaJson(tag: tag, id: id, role: role, ariaLabel: ariaLabel),
     'is_body': isBody,
     'silent_reparent_blur_count': silentReparentBlurCount,
   };
@@ -449,19 +440,17 @@ class SmallHitTarget {
   final int height;
 
   String get displayLabel {
-    final parts = <String>[
-      if (id.isNotEmpty) '$tag#$id' else tag,
-      if (role.isNotEmpty) 'role=$role',
-      if (ariaLabel.isNotEmpty) '"$ariaLabel"',
-    ];
-    return '${parts.join(' ')} (${width}x${height}px)';
+    final label = _formatElementLabel(
+      tag: tag,
+      id: id,
+      role: role,
+      ariaLabel: ariaLabel,
+    );
+    return '$label (${width}x${height}px)';
   }
 
   Map<String, Object?> toJson() => <String, Object?>{
-    'tag': tag,
-    if (id.isNotEmpty) 'id': id,
-    if (role.isNotEmpty) 'role': role,
-    if (ariaLabel.isNotEmpty) 'aria_label': ariaLabel,
+    ..._elementMetaJson(tag: tag, id: id, role: role, ariaLabel: ariaLabel),
     'width': width,
     'height': height,
   };
@@ -498,20 +487,11 @@ class FocusContrastSample {
       contrastRatio! >= 1.06 &&
       contrastRatio! <= 1.35;
 
-  String get displayLabel {
-    final parts = <String>[
-      if (id.isNotEmpty) '$tag#$id' else tag,
-      if (role.isNotEmpty) 'role=$role',
-      if (ariaLabel.isNotEmpty) '"$ariaLabel"',
-    ];
-    return parts.join(' ');
-  }
+  String get displayLabel =>
+      _formatElementLabel(tag: tag, id: id, role: role, ariaLabel: ariaLabel);
 
   Map<String, Object?> toJson() => <String, Object?>{
-    'tag': tag,
-    if (id.isNotEmpty) 'id': id,
-    if (role.isNotEmpty) 'role': role,
-    if (ariaLabel.isNotEmpty) 'aria_label': ariaLabel,
+    ..._elementMetaJson(tag: tag, id: id, role: role, ariaLabel: ariaLabel),
     if (contrastRatio != null)
       'contrast_ratio': (contrastRatio! * 100).round() / 100.0,
     'changed_pixel_count': changedPixelCount,
@@ -659,11 +639,9 @@ class ProbeReport {
   final A11yProbeSummary a11y;
   final List<AuditFinding> findings;
 
-  bool get hasFailures =>
-      findings.any((AuditFinding f) => f.severity == FindingSeverity.fail);
+  bool get hasFailures => hasFindingSeverity(findings, FindingSeverity.fail);
 
-  bool get hasWarnings =>
-      findings.any((AuditFinding f) => f.severity == FindingSeverity.warn);
+  bool get hasWarnings => hasFindingSeverity(findings, FindingSeverity.warn);
 
   Map<String, Object?> toJson() => <String, Object?>{
     'url': url,
@@ -679,31 +657,32 @@ class ProbeReport {
     if (warmReload != null) 'warm_reload': warmReload!.toJson(),
     'a11y': a11y.toJson(),
     'findings': findings.map((AuditFinding f) => f.toJson()).toList(),
-    'summary': _buildSummary(),
+    'summary': buildFindingsSummary(findings),
   };
-
-  Map<String, int> _buildSummary() {
-    final app = _countActionableByOwner(FindingOwner.app);
-    final platform = _countActionableByOwner(FindingOwner.platform);
-    return <String, int>{
-      'total_findings': findings.length,
-      'actionable_findings': app + platform,
-      'fail': _countSeverity(FindingSeverity.fail),
-      'warn': _countSeverity(FindingSeverity.warn),
-      'info': _countSeverity(FindingSeverity.info),
-      'ok': _countSeverity(FindingSeverity.ok),
-      'app_findings': app,
-      'platform_findings': platform,
-    };
-  }
-
-  int _countSeverity(FindingSeverity severity) =>
-      findings.where((AuditFinding f) => f.severity == severity).length;
-
-  int _countActionableByOwner(FindingOwner owner) => findings
-      .where(
-        (AuditFinding f) =>
-            f.owner == owner && f.severity != FindingSeverity.ok,
-      )
-      .length;
 }
+
+String _formatElementLabel({
+  required String tag,
+  required String id,
+  required String role,
+  required String ariaLabel,
+}) {
+  final parts = <String>[
+    if (id.isNotEmpty) '$tag#$id' else tag,
+    if (role.isNotEmpty) 'role=$role',
+    if (ariaLabel.isNotEmpty) '"$ariaLabel"',
+  ];
+  return parts.join(' ');
+}
+
+Map<String, Object?> _elementMetaJson({
+  required String tag,
+  required String id,
+  required String role,
+  required String ariaLabel,
+}) => <String, Object?>{
+  'tag': tag,
+  if (id.isNotEmpty) 'id': id,
+  if (role.isNotEmpty) 'role': role,
+  if (ariaLabel.isNotEmpty) 'aria_label': ariaLabel,
+};

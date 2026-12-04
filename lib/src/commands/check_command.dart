@@ -1,8 +1,7 @@
-import 'dart:io';
-
 import 'package:args/command_runner.dart';
 
 import '../url_checker.dart';
+import 'cli_args.dart';
 
 class CheckCommand extends Command<void> {
   @override
@@ -37,20 +36,7 @@ class CheckCommand extends Command<void> {
 
   @override
   Future<void> run() async {
-    var targetUrl = argResults!['url'] as String?;
-    if (targetUrl == null && argResults!.rest.isNotEmpty) {
-      targetUrl = argResults!.rest.first;
-    }
-
-    if (targetUrl == null || targetUrl.isEmpty) {
-      stderr
-        ..writeln(
-          'Error: Please specify a target URL via --url or positional '
-          'argument.',
-        )
-        ..writeln(usage);
-      exit(64);
-    }
+    final targetUrl = resolveTargetUrlOrThrow(this);
 
     final verbose = globalResults?['verbose'] as bool? ?? false;
     final platformName = argResults!['platform'] as String? ?? 'auto';

@@ -1,12 +1,8 @@
-import 'dart:io';
-
 import 'package:args/command_runner.dart';
 
 import '../audit_report.dart';
 import '../cdp_probe.dart';
-import '../chrome_cdp.dart';
 import '../findings.dart';
-import '../http_fetcher.dart';
 import '../report_formatter.dart';
 import '../static_auditor.dart';
 import 'cli_args.dart';
@@ -16,20 +12,7 @@ import 'cli_args.dart';
 class AuditCommand extends Command<void> {
   AuditCommand() {
     addTier1ProbeOptions(argParser);
-    argParser
-      ..addFlag(
-        'content-hash',
-        help:
-            'Enforce strict --web-content-hash checks even if unhashed '
-            'entrypoints are served.',
-      )
-      ..addFlag(
-        'wasm',
-        defaultsTo: true,
-        help:
-            'Require a WebAssembly (dart2wasm) build target in '
-            'flutter_bootstrap.js.',
-      );
+    addStaticAuditFlags(argParser);
   }
 
   @override
@@ -44,53 +27,28 @@ class AuditCommand extends Command<void> {
   Future<void> run() async {
     final results = argResults!;
     final targetUri = resolveTargetUriOrThrow(this);
-    final viewport = parseViewportOrThrow(this);
-    final timeoutSeconds = parseTimeoutSecondsOrThrow(this);
+    final probeOptions = parseCdpProbeOptions(this);
     final asJson = results['json']! as bool;
-    final allowPrivateIps = results['allow-private-ips']! as bool;
-    final timeout = Duration(seconds: timeoutSeconds);
 
-    final auditor = StaticAuditor(
-      requireWasm: results['wasm']! as bool,
-      strictContentHash: results['content-hash']! as bool,
-      allowPrivateIps: allowPrivateIps,
-      timeout: timeout,
-    );
-    final probeOptions = CdpProbeOptions(
-      width: viewport.width,
-      height: viewport.height,
-      warm: results['warm']! as bool,
-      a11yFocus: results['a11y-focus']! as bool,
-      allowPrivateIps: allowPrivateIps,
-      chromeBinary: results['chrome-binary'] as String?,
-      timeout: timeout,
-    );
-
-    try {
-      final report = await _executeAudit(
-        targetUri: targetUri,
-        auditor: auditor,
-        probeOptions: probeOptions,
+    await runAuditCommand(() async {
+      final auditor = buildStaticAuditor(
+        results,
+        timeout: probeOptions.timeout,
       );
-      final output = asJson
-          ? ReportFormatter.formatAuditJson(report)
-          : ReportFormatter.formatAuditMarkdown(report);
-      stdout.writeln(output);
-      if (report.hasFailures) {
-        exitCode = 1;
+      try {
+        final report = await _executeAudit(
+          targetUri: targetUri,
+          auditor: auditor,
+          probeOptions: probeOptions,
+        );
+        final output = asJson
+            ? ReportFormatter.formatAuditJson(report)
+            : ReportFormatter.formatAuditMarkdown(report);
+        return (output: output, hasFailures: report.hasFailures);
+      } finally {
+        auditor.close();
       }
-    } on SsrfBlockedException catch (e) {
-      stderr.writeln('Error: $e');
-      exitCode = 1;
-    } on ChromeLaunchException catch (e) {
-      stderr.writeln('Error: $e');
-      exitCode = 1;
-    } on HttpFetchException catch (e) {
-      stderr.writeln('Error: $e');
-      exitCode = 1;
-    } finally {
-      auditor.close();
-    }
+    });
   }
 
   Future<AuditReport> _executeAudit({

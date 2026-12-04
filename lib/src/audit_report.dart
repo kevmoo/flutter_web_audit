@@ -42,11 +42,9 @@ class AuditReport {
     ];
   }
 
-  bool get hasFailures =>
-      findings.any((AuditFinding f) => f.severity == FindingSeverity.fail);
+  bool get hasFailures => hasFindingSeverity(findings, FindingSeverity.fail);
 
-  bool get hasWarnings =>
-      findings.any((AuditFinding f) => f.severity == FindingSeverity.warn);
+  bool get hasWarnings => hasFindingSeverity(findings, FindingSeverity.warn);
 
   Map<String, Object?> toJson() {
     final allFindings = findings;
@@ -59,40 +57,7 @@ class AuditReport {
         'resolved_static_audit': resolvedStaticReport!.toJson(),
       'probe_audit': probeReport.toJson(),
       'findings': allFindings.map((AuditFinding f) => f.toJson()).toList(),
-      'summary': _buildSummary(allFindings),
+      'summary': buildFindingsSummary(allFindings),
     };
   }
-
-  static Map<String, int> _buildSummary(List<AuditFinding> allFindings) {
-    final app = _countActionableByOwner(allFindings, FindingOwner.app);
-    final platform = _countActionableByOwner(
-      allFindings,
-      FindingOwner.platform,
-    );
-    return <String, int>{
-      'total_findings': allFindings.length,
-      'actionable_findings': app + platform,
-      'fail': _countSeverity(allFindings, FindingSeverity.fail),
-      'warn': _countSeverity(allFindings, FindingSeverity.warn),
-      'info': _countSeverity(allFindings, FindingSeverity.info),
-      'ok': _countSeverity(allFindings, FindingSeverity.ok),
-      'app_findings': app,
-      'platform_findings': platform,
-    };
-  }
-
-  static int _countSeverity(
-    List<AuditFinding> allFindings,
-    FindingSeverity severity,
-  ) => allFindings.where((AuditFinding f) => f.severity == severity).length;
-
-  static int _countActionableByOwner(
-    List<AuditFinding> allFindings,
-    FindingOwner owner,
-  ) => allFindings
-      .where(
-        (AuditFinding f) =>
-            f.owner == owner && f.severity != FindingSeverity.ok,
-      )
-      .length;
 }

@@ -593,30 +593,24 @@ void _validateHeader(Uint8List bytes) {
   }
 }
 
-void _skipRefType(_WasmReader reader) {
-  final code = reader.readByte();
+bool _trySkipRefType(int code, _WasmReader reader) {
   if (code == 0x63 || code == 0x64) {
     reader.skipS33();
-    return;
+    return true;
   }
-  if (code >= 0x69 && code <= 0x74) {
-    return;
-  }
+  return code >= 0x69 && code <= 0x74;
+}
+
+void _skipRefType(_WasmReader reader) {
+  final code = reader.readByte();
+  if (_trySkipRefType(code, reader)) return;
   throw _WasmParseError('Invalid reftype: 0x${code.toRadixString(16)}');
 }
 
 void _skipValType(_WasmReader reader) {
   final code = reader.readByte();
-  if (code >= 0x7B && code <= 0x7F) {
-    return;
-  }
-  if (code == 0x63 || code == 0x64) {
-    reader.skipS33();
-    return;
-  }
-  if (code >= 0x69 && code <= 0x74) {
-    return;
-  }
+  if (code >= 0x7B && code <= 0x7F) return;
+  if (_trySkipRefType(code, reader)) return;
   throw _WasmParseError('Invalid valtype: 0x${code.toRadixString(16)}');
 }
 
