@@ -4,7 +4,7 @@ import '../report_formatter.dart';
 import 'cli_args.dart';
 
 /// Tier 0 static HTTP, caching, Wasm binary, and manifest audit command.
-class StaticCommand extends Command<void> {
+final class StaticCommand extends Command<void> {
   @override
   String get name => 'static';
 

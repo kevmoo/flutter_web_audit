@@ -7,7 +7,7 @@ import 'wasm_inspector.dart';
 
 /// Formats Tier 0 ([StaticAuditReport]), Tier 1 ([ProbeReport]), and combined
 /// ([AuditReport]) results as compact JSON or owner-split Markdown scorecards.
-class ReportFormatter {
+final class ReportFormatter {
   const ReportFormatter._();
 
   /// Encodes [report] as compact single-line JSON for agent/CI consumption.

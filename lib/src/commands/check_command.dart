@@ -3,7 +3,7 @@ import 'package:args/command_runner.dart';
 import '../url_checker.dart';
 import 'cli_args.dart';
 
-class CheckCommand extends Command<void> {
+final class CheckCommand extends Command<void> {
   @override
   final String name = 'check';
   @override

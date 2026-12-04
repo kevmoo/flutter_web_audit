@@ -60,19 +60,12 @@ double _linearizeChannel(int channel) {
 
 const List<int> _pngSignature = <int>[137, 80, 78, 71, 13, 10, 26, 10];
 
-class _DecodedPng {
-  const _DecodedPng({
-    required this.width,
-    required this.height,
-    required this.bpp,
-    required this.pixels,
-  });
-
-  final int width;
-  final int height;
-  final int bpp;
-  final Uint8List pixels;
-
+final class const _DecodedPng({
+  required final int width,
+  required final int height,
+  required final int bpp,
+  required final Uint8List pixels,
+}) {
   (int, int, int) rgbAt(int pixelIndex) {
     final offset = pixelIndex * bpp;
     if (bpp == 1 || bpp == 2) {
@@ -83,17 +76,11 @@ class _DecodedPng {
   }
 }
 
-class _PngHeader {
-  const _PngHeader({
-    required this.width,
-    required this.height,
-    required this.bpp,
-  });
-
-  final int width;
-  final int height;
-  final int bpp;
-}
+final class const _PngHeader({
+  required final int width,
+  required final int height,
+  required final int bpp,
+});
 
 _DecodedPng? _decodePng(Uint8List bytes) {
   if (!_hasPngSignature(bytes)) return null;

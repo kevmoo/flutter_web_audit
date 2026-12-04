@@ -6,12 +6,10 @@ import 'findings.dart';
 import 'url_checker.dart';
 
 /// Graded Tier 0 caching findings and summary [CachingPosture].
-class CachingGradeResult {
-  const CachingGradeResult({required this.posture, required this.findings});
-
-  final CachingPosture posture;
-  final List<AuditFinding> findings;
-}
+final class const CachingGradeResult({
+  required final CachingPosture posture,
+  required final List<AuditFinding> findings,
+});
 
 enum _CacheReason {
   httpError,
@@ -30,32 +28,21 @@ enum _CacheReason {
   generic,
 }
 
-class _GradedFinding {
-  const _GradedFinding({
-    required this.finding,
-    required this.severity,
-    required this.reason,
-    required this.headerSummary,
-    this.rawCacheControl,
-    this.effectiveTtlSeconds,
-    this.statusCode,
-    this.isHostLocked = false,
-  });
-
-  final CheckFinding finding;
-  final FindingSeverity severity;
-  final _CacheReason reason;
-  final String headerSummary;
-  final String? rawCacheControl;
-  final int? effectiveTtlSeconds;
-  final int? statusCode;
-  final bool isHostLocked;
-
+final class const _GradedFinding({
+  required final CheckFinding finding,
+  required final FindingSeverity severity,
+  required final _CacheReason reason,
+  required final String headerSummary,
+  final String? rawCacheControl,
+  final int? effectiveTtlSeconds,
+  final int? statusCode,
+  final bool isHostLocked = false,
+}) {
   String get _groupVariant => switch (reason) {
-    _CacheReason.httpError => 'http:${statusCode ?? finding.message}',
-    _CacheReason.generic when finding.ruleId == FindingId.spaRewritePoisoning =>
+    .httpError => 'http:${statusCode ?? finding.message}',
+    .generic when finding.ruleId == .spaRewritePoisoning =>
       '${finding.path.endsWith('.wasm') ? 'wasm' : 'other'}:$headerSummary',
-    _CacheReason.generic => finding.message,
+    .generic => finding.message,
     _ => headerSummary,
   };
 
@@ -65,11 +52,7 @@ class _GradedFinding {
 
 /// Translates [UrlChecker] results onto the four-level HTTP caching health
 /// scale (`optimal`, `optimizable`, `suboptimal`, `broken`).
-class CachingHeaderGrader {
-  const CachingHeaderGrader({this.strictContentHash = false});
-
-  final bool strictContentHash;
-
+final class const CachingHeaderGrader({final bool strictContentHash = false}) {
   static const int shortEntrypointMaxAgeSeconds = 600;
   static const int boundedMutableMaxAgeSeconds = 3600;
   static const int minOptimizableHashedMaxAgeSeconds = 600;

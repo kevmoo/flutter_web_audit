@@ -5,7 +5,7 @@ import '../report_formatter.dart';
 import 'cli_args.dart';
 
 /// Tier 1 headless Chrome CDP runtime, boot-timing, and accessibility probe.
-class ProbeCommand extends Command<void> {
+final class ProbeCommand extends Command<void> {
   ProbeCommand() {
     addTier1ProbeOptions(argParser);
   }

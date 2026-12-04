@@ -1,50 +1,24 @@
 part of 'cdp_probe.dart';
 
-class _ColdPassResult {
-  const _ColdPassResult({
-    required this.finalUrl,
-    this.landingServerHeader,
-    required this.flutterReady,
-    required this.detectedIframeUrl,
-    required this.detectedIframeUrls,
-    required this.runtime,
-    required this.coldBoot,
-    required this.a11y,
-  }) : followIframeUri = null;
+sealed class const _ColdPassResult();
 
-  const _ColdPassResult.redirect({
-    required this.followIframeUri,
-    required this.detectedIframeUrls,
-  }) : finalUrl = '',
-       landingServerHeader = null,
-       flutterReady = false,
-       detectedIframeUrl = null,
-       runtime = const RuntimeFingerprint(
-         hasFlutterView: false,
-         hasCanvas: false,
-         hasFlutterGlobal: false,
-         hasFlutterConfiguration: false,
-         renderer: 'unknown',
-         compileTarget: 'unknown',
-         hasCanvasKit: false,
-         crossOriginIsolated: false,
-         isSoftwareRenderer: false,
-       ),
-       coldBoot = const ColdBootMetrics(wireBytes: 0, requestCount: 0),
-       a11y = const A11yProbeSummary();
+final class const _ColdPassCompleted({
+  required final String finalUrl,
+  final String? landingServerHeader,
+  required final bool flutterReady,
+  required final String? detectedIframeUrl,
+  required final List<String> detectedIframeUrls,
+  required final RuntimeFingerprint runtime,
+  required final ColdBootMetrics coldBoot,
+  required final A11yProbeSummary a11y,
+}) extends _ColdPassResult;
 
-  final Uri? followIframeUri;
-  final String finalUrl;
-  final String? landingServerHeader;
-  final bool flutterReady;
-  final String? detectedIframeUrl;
-  final List<String> detectedIframeUrls;
-  final RuntimeFingerprint runtime;
-  final ColdBootMetrics coldBoot;
-  final A11yProbeSummary a11y;
-}
+final class const _ColdPassRedirect({
+  required final Uri followIframeUri,
+  required final List<String> detectedIframeUrls,
+}) extends _ColdPassResult;
 
-class _ReadinessSettleTracker {
+final class _ReadinessSettleTracker {
   DateTime? _nonFlutterCompleteAt;
   DateTime? _htmlRendererCompleteAt;
 
@@ -71,27 +45,27 @@ class _ReadinessSettleTracker {
       DateTime.now().difference(since).inMilliseconds;
 }
 
-class _ReadinessSnapshot {
-  const _ReadinessSnapshot({
-    required this.ready,
-    required this.hasFlutterView,
-    required this.hasCanvas,
-    required this.hasFlutterScripts,
-    required this.readyState,
-    required this.href,
-    required this.firstPostBootRafMs,
-    required this.iframes,
-  });
-
+final class const _ReadinessSnapshot({
+  required final bool ready,
+  required final bool hasFlutterView,
+  required final bool hasCanvas,
+  required final bool hasFlutterScripts,
+  required final String readyState,
+  required final String? href,
+  required final int? firstPostBootRafMs,
+  required final List<Map<Object?, Object?>> iframes,
+}) {
   const _ReadinessSnapshot.empty()
-    : ready = false,
-      hasFlutterView = false,
-      hasCanvas = false,
-      hasFlutterScripts = false,
-      readyState = 'loading',
-      href = null,
-      firstPostBootRafMs = null,
-      iframes = const <Map<Object?, Object?>>[];
+    : this(
+        ready: false,
+        hasFlutterView: false,
+        hasCanvas: false,
+        hasFlutterScripts: false,
+        readyState: 'loading',
+        href: null,
+        firstPostBootRafMs: null,
+        iframes: const <Map<Object?, Object?>>[],
+      );
 
   factory _ReadinessSnapshot.fromMap(Map<Object?, Object?> map) {
     final rawFrames = map['iframes'];
@@ -120,15 +94,6 @@ class _ReadinessSnapshot {
     firstPostBootRafMs: firstPostBootRafMs,
     iframes: iframes,
   );
-
-  final bool ready;
-  final bool hasFlutterView;
-  final bool hasCanvas;
-  final bool hasFlutterScripts;
-  final String readyState;
-  final String? href;
-  final int? firstPostBootRafMs;
-  final List<Map<Object?, Object?>> iframes;
 }
 
 Uri _resolveNavigatedUri(String? href, Uri fallback) {

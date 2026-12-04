@@ -90,11 +90,9 @@ Duration effectiveChromeStartupTimeout(Duration timeout) =>
 
 /// Tier 1 Chrome DevTools Protocol runtime, boot-timing, warm-cache, and
 /// public accessibility/IME probe engine.
-class CdpProbe {
-  const CdpProbe({this.options = const CdpProbeOptions()});
-
-  final CdpProbeOptions options;
-
+final class const CdpProbe({
+  final CdpProbeOptions options = const CdpProbeOptions(),
+}) {
   /// Runs a Tier 1 CDP probe against [url] with [options].
   ///
   /// Validates [url] against SSRF restrictions BEFORE launching Chrome.
@@ -131,20 +129,26 @@ class CdpProbe {
     }
 
     try {
-      final cold = await _runColdPass(
+      final coldResult = await _runColdPass(
         targetUrl: targetUrl,
         userDataDir: warmProfileDir,
         allowFollowIframe: allowFollowIframe,
       );
 
-      final followUri = cold.followIframeUri;
-      if (followUri != null) {
-        return await _followResolvedIframe(
-          requestedUrl: requestedUrl,
-          followUri: followUri,
-          detectedIframeUrls: cold.detectedIframeUrls,
-          warmProfileDir: warmProfileDir,
-        );
+      final _ColdPassCompleted cold;
+      switch (coldResult) {
+        case _ColdPassRedirect(
+          :final followIframeUri,
+          :final detectedIframeUrls,
+        ):
+          return await _followResolvedIframe(
+            requestedUrl: requestedUrl,
+            followUri: followIframeUri,
+            detectedIframeUrls: detectedIframeUrls,
+            warmProfileDir: warmProfileDir,
+          );
+        case _ColdPassCompleted():
+          cold = coldResult;
       }
 
       WarmReloadMetrics? warmMetrics;
@@ -318,7 +322,7 @@ class CdpProbe {
       detectedIframeUrl: detectedIframe,
     );
     if (followUri != null) {
-      return _ColdPassResult.redirect(
+      return _ColdPassRedirect(
         followIframeUri: followUri,
         detectedIframeUrls: iframes,
       );
@@ -347,7 +351,7 @@ class CdpProbe {
       effectiveUri,
     );
 
-    return _ColdPassResult(
+    return _ColdPassCompleted(
       finalUrl: href,
       landingServerHeader: landingServer,
       flutterReady: readiness.ready,

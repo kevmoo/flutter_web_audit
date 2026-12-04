@@ -9,7 +9,7 @@ import 'cli_args.dart';
 
 /// Umbrella command running Tier 0 `static` followed by Tier 1 `probe`,
 /// automatically following detected same-origin wrapper `<iframe>` targets.
-class AuditCommand extends Command<void> {
+final class AuditCommand extends Command<void> {
   AuditCommand() {
     addTier1ProbeOptions(argParser);
     addStaticAuditFlags(argParser);
