@@ -10,14 +10,7 @@ import 'package:flutter_web_audit/src/http_fetcher.dart';
 import 'package:flutter_web_audit/src/png_contrast.dart';
 import 'package:test/test.dart';
 
-bool _hasLocalChrome() {
-  try {
-    resolveChromeBinary();
-    return true;
-  } on ChromeLaunchException {
-    return false;
-  }
-}
+import 'src/finding_matchers.dart';
 
 void main() {
   group('Pre-launch SSRF guard', () {
@@ -309,17 +302,20 @@ void main() {
         a11y: const A11yProbeSummary(),
       );
       expect(
-        swFindings.any(
-          (AuditFinding f) => f.id == FindingId.probeMainThreadLongTasks,
+        swFindings,
+        isNot(contains(isAuditFinding(id: .probeMainThreadLongTasks))),
+      );
+      expect(
+        swFindings,
+        contains(
+          isAuditFinding(
+            id: .probeSoftwareWebGl,
+            owner: .platform,
+            severity: .info,
+            detail: contains('Suppressed 4 long task(s)'),
+          ),
         ),
-        isFalse,
       );
-      final swNote = swFindings.firstWhere(
-        (AuditFinding f) => f.id == FindingId.probeSoftwareWebGl,
-      );
-      expect(swNote.owner, FindingOwner.platform);
-      expect(swNote.severity, FindingSeverity.info);
-      expect(swNote.detail, contains('Suppressed 4 long task(s)'));
 
       const hwRuntime = RuntimeFingerprint(
         hasFlutterView: true,
@@ -341,11 +337,16 @@ void main() {
         coldBoot: coldWithTasks,
         a11y: const A11yProbeSummary(),
       );
-      final longTask = hwFindings.firstWhere(
-        (AuditFinding f) => f.id == FindingId.probeMainThreadLongTasks,
+      expect(
+        hwFindings,
+        contains(
+          isAuditFinding(
+            id: .probeMainThreadLongTasks,
+            owner: .app,
+            severity: .warn,
+          ),
+        ),
       );
-      expect(longTask.owner, FindingOwner.app);
-      expect(longTask.severity, FindingSeverity.warn);
     });
 
     test('classifies warm 304 revalidations, uncached reloads, duplicate '
@@ -426,51 +427,79 @@ void main() {
         a11yFocusRequested: true,
       );
 
-      final byId = <FindingId, AuditFinding>{for (final f in findings) f.id: f};
       expect(
-        byId[FindingId.probeSkwasmSingleThreaded]?.owner,
-        FindingOwner.app,
+        findings,
+        contains(isAuditFinding(id: .probeSkwasmSingleThreaded, owner: .app)),
       );
       expect(
-        byId[FindingId.probeDuplicateFontFetches]?.owner,
-        FindingOwner.app,
+        findings,
+        contains(isAuditFinding(id: .probeDuplicateFontFetches, owner: .app)),
       );
       expect(
-        byId[FindingId.probeExcessive304Revalidations]?.owner,
-        FindingOwner.app,
+        findings,
+        contains(
+          isAuditFinding(id: .probeExcessive304Revalidations, owner: .app),
+        ),
       );
       expect(
-        byId[FindingId.probeUncachedWarmPayloads]?.owner,
-        FindingOwner.app,
+        findings,
+        contains(isAuditFinding(id: .probeUncachedWarmPayloads, owner: .app)),
       );
-      expect(byId[FindingId.probeOffscreenImeTrap]?.owner, FindingOwner.app);
-      expect(byId[FindingId.probeKeyboardFocusTrap]?.owner, FindingOwner.app);
       expect(
-        byId[FindingId.probeKeyboardFocusTrap]?.severity,
-        FindingSeverity.fail,
+        findings,
+        contains(isAuditFinding(id: .probeOffscreenImeTrap, owner: .app)),
       );
-      expect(byId[FindingId.probeStutteredA11yLabels]?.owner, FindingOwner.app);
-      expect(byId[FindingId.probeUnlabeledInputs]?.owner, FindingOwner.app);
-      expect(byId[FindingId.probeMissingHeadingRole]?.owner, FindingOwner.app);
-      expect(byId[FindingId.probeRootWrappingMenubar]?.owner, FindingOwner.app);
+      expect(
+        findings,
+        contains(
+          isAuditFinding(
+            id: .probeKeyboardFocusTrap,
+            owner: .app,
+            severity: .fail,
+          ),
+        ),
+      );
+      expect(
+        findings,
+        contains(isAuditFinding(id: .probeStutteredA11yLabels, owner: .app)),
+      );
+      expect(
+        findings,
+        contains(isAuditFinding(id: .probeUnlabeledInputs, owner: .app)),
+      );
+      expect(
+        findings,
+        contains(isAuditFinding(id: .probeMissingHeadingRole, owner: .app)),
+      );
+      expect(
+        findings,
+        contains(isAuditFinding(id: .probeRootWrappingMenubar, owner: .app)),
+      );
 
       expect(
-        byId[FindingId.probeSilentReparentBlur]?.owner,
-        FindingOwner.platform,
+        findings,
+        contains(
+          isAuditFinding(
+            id: .probeSilentReparentBlur,
+            owner: .platform,
+            upstreamIssue: 'https://github.com/flutter/flutter/pull/192963',
+          ),
+        ),
       );
       expect(
-        byId[FindingId.probeSilentReparentBlur]?.upstreamIssue,
-        'https://github.com/flutter/flutter/pull/192963',
+        findings,
+        contains(
+          isAuditFinding(
+            id: .probeM3FocusContrastCeiling,
+            owner: .platform,
+            upstreamIssue: 'https://github.com/flutter/flutter/issues/186044',
+          ),
+        ),
       );
       expect(
-        byId[FindingId.probeM3FocusContrastCeiling]?.owner,
-        FindingOwner.platform,
+        findings,
+        contains(isAuditFinding(id: .probeFocusContrastLow, owner: .app)),
       );
-      expect(
-        byId[FindingId.probeM3FocusContrastCeiling]?.upstreamIssue,
-        'https://github.com/flutter/flutter/issues/186044',
-      );
-      expect(byId[FindingId.probeFocusContrastLow]?.owner, FindingOwner.app);
     });
 
     test('classifies PR-NET-03, PR-A11Y-10, PR-A11Y-11, 1.06 focus cutoff, '
@@ -574,40 +603,77 @@ void main() {
         finalUrl: 'https://kevmoo.github.io/app/',
         landingServerHeader: 'GitHub.com',
       );
-      final byId = <FindingId, AuditFinding>{for (final f in findings) f.id: f};
-
       expect(
-        byId[FindingId.probeSkwasmSingleThreaded]?.owner,
-        FindingOwner.platform,
-      );
-      expect(byId[FindingId.probeLargeNonCodeAssets]?.owner, FindingOwner.app);
-      expect(byId[FindingId.probeLargeNonCodeAssets]?.impactBytes, 656000);
-      expect(byId[FindingId.probeWarmCacheOk]?.detail, contains('max-age=600'));
-      expect(
-        byId[FindingId.probeMissingHeadingRole]?.detail,
-        isNot(contains('table')),
+        findings,
+        contains(
+          isAuditFinding(id: .probeSkwasmSingleThreaded, owner: .platform),
+        ),
       );
       expect(
-        byId[FindingId.probeUnlabeledInteractive]?.owner,
-        FindingOwner.app,
+        findings,
+        contains(
+          isAuditFinding(
+            id: .probeLargeNonCodeAssets,
+            owner: .app,
+            impactBytes: 656000,
+          ),
+        ),
       );
       expect(
-        byId[FindingId.probeUnlabeledInteractive]?.detail,
-        contains('wrapped by "Reset"'),
-      );
-      expect(byId[FindingId.probeSmallHitTarget]?.owner, FindingOwner.app);
-      expect(byId[FindingId.probeSmallHitTarget]?.detail, contains('45x16px'));
-      expect(
-        byId[FindingId.probeM3FocusContrastCeiling]?.detail,
-        contains('1 of 6'),
-      );
-      expect(
-        byId[FindingId.probeFocusContrastLow]?.detail,
-        contains('5 control(s)'),
+        findings,
+        contains(
+          isAuditFinding(
+            id: .probeWarmCacheOk,
+            detail: contains('max-age=600'),
+          ),
+        ),
       );
       expect(
-        byId[FindingId.probeFocusContrastLow]?.detail,
-        contains('and 1 more'),
+        findings,
+        contains(
+          isAuditFinding(
+            id: .probeMissingHeadingRole,
+            detail: isNot(contains('table')),
+          ),
+        ),
+      );
+      expect(
+        findings,
+        contains(
+          isAuditFinding(
+            id: .probeUnlabeledInteractive,
+            owner: .app,
+            detail: contains('wrapped by "Reset"'),
+          ),
+        ),
+      );
+      expect(
+        findings,
+        contains(
+          isAuditFinding(
+            id: .probeSmallHitTarget,
+            owner: .app,
+            detail: contains('45x16px'),
+          ),
+        ),
+      );
+      expect(
+        findings,
+        contains(
+          isAuditFinding(
+            id: .probeM3FocusContrastCeiling,
+            detail: contains('1 of 6'),
+          ),
+        ),
+      );
+      expect(
+        findings,
+        contains(
+          isAuditFinding(
+            id: .probeFocusContrastLow,
+            detail: allOf(contains('5 control(s)'), contains('and 1 more')),
+          ),
+        ),
       );
     });
 
@@ -721,12 +787,39 @@ void main() {
           customWasm,
         ], 1750000);
         final byPath = <String, TopColdAsset>{for (final a in top) a.path: a};
-        expect(byPath['/skwasm-demo/assets/hero.jpg']?.category, 'image');
         expect(
-          byPath['/flutter-canvaskit/rev/skwasm.wasm']?.category,
-          'engine',
+          byPath,
+          containsPair(
+            '/skwasm-demo/assets/hero.jpg',
+            isA<TopColdAsset>().having(
+              (TopColdAsset a) => a.category,
+              'category',
+              'image',
+            ),
+          ),
         );
-        expect(byPath['/skwasm-demo/decoder.wasm']?.category, 'app_code');
+        expect(
+          byPath,
+          containsPair(
+            '/flutter-canvaskit/rev/skwasm.wasm',
+            isA<TopColdAsset>().having(
+              (TopColdAsset a) => a.category,
+              'category',
+              'engine',
+            ),
+          ),
+        );
+        expect(
+          byPath,
+          containsPair(
+            '/skwasm-demo/decoder.wasm',
+            isA<TopColdAsset>().having(
+              (TopColdAsset a) => a.category,
+              'category',
+              'app_code',
+            ),
+          ),
+        );
       },
     );
 
@@ -783,16 +876,19 @@ void main() {
 
       final encoded = jsonEncode(report.toJson());
       final decoded = jsonDecode(encoded) as Map<String, Object?>;
-      expect(decoded['url'], 'https://example.com/');
-      expect(decoded['final_url'], 'https://example.com/app/');
-      expect(decoded['detected_iframe_url'], 'https://example.com/app/');
-      expect(decoded['followed_iframe'], isTrue);
-      expect(decoded['flutter_ready'], isTrue);
+      expect(decoded, containsPair('url', 'https://example.com/'));
+      expect(decoded, containsPair('final_url', 'https://example.com/app/'));
       expect(
-        (decoded['warm_reload']! as Map<String, Object?>)['wire_bytes_saved'],
-        118800,
+        decoded,
+        containsPair('detected_iframe_url', 'https://example.com/app/'),
       );
-      expect((decoded['summary']! as Map<String, Object?>)['fail'], 0);
+      expect(decoded, containsPair('followed_iframe', isTrue));
+      expect(decoded, containsPair('flutter_ready', isTrue));
+      expect(
+        decoded,
+        containsPair('warm_reload', containsPair('wire_bytes_saved', 118800)),
+      );
+      expect(decoded, containsPair('summary', containsPair('fail', 0)));
 
       final allScripts = <String>[
         coldBootMonitorScript,
@@ -811,6 +907,8 @@ void main() {
 
   group(
     'CdpProbe live Chrome mock-HTML integration',
+    timeout: const Timeout(Duration(seconds: 60)),
+    skip: _hasLocalChrome() ? false : 'No local Chrome binary installed',
     () {
       late HttpServer server;
 
@@ -853,12 +951,10 @@ void main() {
             contains('http://127.0.0.1:${server.port}/assets/fonts/Demo.ttf'),
           );
           expect(
-            report.findings.any(
-              (AuditFinding f) =>
-                  f.id == FindingId.probeDuplicateFontFetches &&
-                  f.owner == FindingOwner.app,
+            report.findings,
+            contains(
+              isAuditFinding(id: .probeDuplicateFontFetches, owner: .app),
             ),
-            isTrue,
           );
 
           expect(report.warmReload, isNotNull);
@@ -936,10 +1032,8 @@ void main() {
         );
         expect(trapReport.a11y.keyboardTrapDetected, isTrue);
         expect(
-          trapReport.findings.any(
-            (AuditFinding f) => f.id == FindingId.probeKeyboardFocusTrap,
-          ),
-          isTrue,
+          trapReport.findings,
+          contains(isAuditFinding(id: .probeKeyboardFocusTrap)),
         );
 
         final blurUrl = Uri.parse('http://127.0.0.1:${server.port}/reparent');
@@ -955,17 +1049,13 @@ void main() {
           greaterThanOrEqualTo(1),
         );
         expect(
-          blurReport.findings.any(
-            (AuditFinding f) =>
-                f.id == FindingId.probeSilentReparentBlur &&
-                f.owner == FindingOwner.platform,
+          blurReport.findings,
+          contains(
+            isAuditFinding(id: .probeSilentReparentBlur, owner: .platform),
           ),
-          isTrue,
         );
       });
     },
-    timeout: const Timeout(Duration(seconds: 60)),
-    skip: _hasLocalChrome() ? false : 'No local Chrome binary installed',
   );
 
   _registerRegressionTests();
@@ -998,6 +1088,8 @@ void _registerRegressionTests() {
 
   group(
     'CdpProbe SSRF & live regressions',
+    timeout: const Timeout(Duration(seconds: 60)),
+    skip: _hasLocalChrome() ? false : 'No local Chrome binary installed',
     () {
       late HttpServer mainServer;
       late HttpServer secretServer;
@@ -1087,26 +1179,41 @@ void _registerRegressionTests() {
             greaterThanOrEqualTo(report.coldBoot.canvasMountMs!),
           );
           expect(
-            report.a11y.focusContrastSamples.any(
-              (FocusContrastSample s) =>
-                  s.tag == 'flutter-view' ||
-                  s.role == 'none' ||
-                  s.role == 'group',
+            report.a11y.focusContrastSamples,
+            isNot(
+              contains(
+                anyOf(
+                  isA<FocusContrastSample>().having(
+                    (FocusContrastSample s) => s.tag,
+                    'tag',
+                    'flutter-view',
+                  ),
+                  isA<FocusContrastSample>().having(
+                    (FocusContrastSample s) => s.role,
+                    'role',
+                    isIn(const <String>['none', 'group']),
+                  ),
+                ),
+              ),
             ),
-            isFalse,
           );
           expect(
-            report.a11y.unlabeledInputs.any(
-              (String s) => s.contains('shadow-inp'),
-            ),
-            isFalse,
+            report.a11y.unlabeledInputs,
+            everyElement(isNot(contains('shadow-inp'))),
           );
         },
       );
     },
-    timeout: const Timeout(Duration(seconds: 60)),
-    skip: _hasLocalChrome() ? false : 'No local Chrome binary installed',
   );
+}
+
+bool _hasLocalChrome() {
+  try {
+    resolveChromeBinary();
+    return true;
+  } on ChromeLaunchException {
+    return false;
+  }
 }
 
 void _handleRegressionRequest(HttpRequest req, int secretPort) {

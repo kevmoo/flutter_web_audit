@@ -56,21 +56,21 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
   static const int shortEntrypointMaxAgeSeconds = 600;
   static const int boundedMutableMaxAgeSeconds = 3600;
   static const int minOptimizableHashedMaxAgeSeconds = 600;
-  static const int targetImmutableHashedMaxAgeSeconds = 31536000;
+  static const int targetImmutableHashedMaxAgeSeconds = 31_536_000;
   static const int maxShort404MaxAgeSeconds = 60;
 
   static const Set<FindingId> _hostLockedCacheRules = <FindingId>{
-    FindingId.indexCacheHeader,
-    FindingId.bootstrapCacheHeader,
-    FindingId.hashedAssetCacheHeader,
-    FindingId.hashedManifestCacheHeader,
-    FindingId.mutableAssetCacheHeader,
+    .indexCacheHeader,
+    .bootstrapCacheHeader,
+    .hashedAssetCacheHeader,
+    .hashedManifestCacheHeader,
+    .mutableAssetCacheHeader,
   };
   static const Set<FindingId> _alwaysBrokenRules = <FindingId>{
-    FindingId.spaRewritePoisoning,
-    FindingId.precacheManifestIntegrity,
-    FindingId.wasmMimeType,
-    FindingId.javascriptMimeType,
+    .spaRewritePoisoning,
+    .precacheManifestIntegrity,
+    .wasmMimeType,
+    .javascriptMimeType,
   };
   static final RegExp _hashedPattern = RegExp(r'\.[0-9a-f]{8,64}\.');
 
@@ -134,19 +134,18 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
     var hasNonOkProbeFinding = false;
 
     for (final f in checkReport.findings) {
-      if (f.severity == Severity.ok) {
+      if (f.severity == .ok) {
         okCount++;
-        if (f.ruleId == FindingId.wasmBuildTarget) {
-          findings.add(_buildWasmTargetFinding(f, FindingSeverity.ok));
+        if (f.ruleId == .wasmBuildTarget) {
+          findings.add(_buildWasmTargetFinding(f, .ok));
         }
         continue;
       }
-      if (f.ruleId == FindingId.payloadCompression &&
-          compressedPaths.contains(f.path)) {
+      if (f.ruleId == .payloadCompression && compressedPaths.contains(f.path)) {
         continue;
       }
-      if (f.ruleId == FindingId.wasmBuildTarget) {
-        findings.add(_buildWasmTargetFinding(f, FindingSeverity.warn));
+      if (f.ruleId == .wasmBuildTarget) {
+        findings.add(_buildWasmTargetFinding(f, .warn));
         continue;
       }
       hasNonOkProbeFinding = true;
@@ -222,9 +221,9 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
         !hasStrictUnhashedFail) {
       findings.add(
         AuditFinding(
-          id: FindingId.cachingOk,
-          severity: FindingSeverity.ok,
-          owner: FindingOwner.app,
+          id: .cachingOk,
+          severity: .ok,
+          owner: .app,
           title: 'HTTP caching checks passed',
           detail:
               '${collected.okCount} caching/MIME/compression probes passed.',
@@ -236,11 +235,11 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
   AuditFinding _buildUnhashedAdvisory({
     required HostPlatform detectedPlatform,
   }) {
-    final isGitHubPages = detectedPlatform == HostPlatform.githubPages;
+    final isGitHubPages = detectedPlatform == .githubPages;
     return AuditFinding(
-      id: FindingId.unhashedContent,
-      severity: strictContentHash ? FindingSeverity.fail : FindingSeverity.info,
-      owner: FindingOwner.app,
+      id: .unhashedContent,
+      severity: strictContentHash ? .fail : .info,
+      owner: .app,
       title: 'Build does not use --web-content-hash',
       detail:
           'Entrypoints use unhashed filenames without precache_manifest.json.',
@@ -260,11 +259,11 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
   ) => AuditFinding(
     id: finding.ruleId,
     severity: severity,
-    owner: FindingOwner.app,
+    owner: .app,
     title: switch (severity) {
-      FindingSeverity.ok when finding.message.contains('JS-only') =>
+      .ok when finding.message.contains('JS-only') =>
         'JS-only build target allowed (--no-wasm)',
-      FindingSeverity.ok => 'WebAssembly (dart2wasm) build target detected',
+      .ok => 'WebAssembly (dart2wasm) build target detected',
       _ => 'WebAssembly (dart2wasm) build target not detected',
     },
     detail: finding.message,
@@ -275,10 +274,12 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
     String path,
   ) {
     if (artifacts == null) return null;
-    if (path == 'index.html' || path == '/') return artifacts.indexResponse;
-    if (path == 'flutter_bootstrap.js') return artifacts.bootstrapResponse;
-    return artifacts.assetResponses[path] ??
-        artifacts.missingProbeResponses[path];
+    return switch (path) {
+      'index.html' || '/' => artifacts.indexResponse,
+      'flutter_bootstrap.js' => artifacts.bootstrapResponse,
+      _ =>
+        artifacts.assetResponses[path] ?? artifacts.missingProbeResponses[path],
+    };
   }
 
   _GradedFinding _gradeFinding(
@@ -292,8 +293,8 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
     if (_isHttpError(finding, resp)) {
       return _GradedFinding(
         finding: finding,
-        severity: FindingSeverity.fail,
-        reason: _CacheReason.httpError,
+        severity: .fail,
+        reason: .httpError,
         headerSummary: summary,
         rawCacheControl: rawCc,
         statusCode: resp?.statusCode,
@@ -302,24 +303,22 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
     if (_alwaysBrokenRules.contains(finding.ruleId)) {
       return _GradedFinding(
         finding: finding,
-        severity: FindingSeverity.fail,
-        reason: _CacheReason.generic,
+        severity: .fail,
+        reason: .generic,
         headerSummary: summary,
         rawCacheControl: rawCc,
       );
     }
-    if (finding.ruleId == FindingId.firebaseFastlyCachePass) {
+    if (finding.ruleId == .firebaseFastlyCachePass) {
       return _GradedFinding(
         finding: finding,
-        severity: strictContentHash
-            ? FindingSeverity.warn
-            : FindingSeverity.info,
-        reason: _CacheReason.firebaseEdgePass,
+        severity: strictContentHash ? .warn : .info,
+        reason: .firebaseEdgePass,
         headerSummary: summary,
         rawCacheControl: rawCc,
       );
     }
-    if (finding.ruleId == FindingId.negativeCache404) {
+    if (finding.ruleId == .negativeCache404) {
       return _gradeNegative404(
         finding,
         resp: resp,
@@ -349,10 +348,8 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
     }
     return _GradedFinding(
       finding: finding,
-      severity: finding.severity == Severity.fail
-          ? FindingSeverity.fail
-          : FindingSeverity.warn,
-      reason: _CacheReason.generic,
+      severity: finding.severity == .fail ? .fail : .warn,
+      reason: .generic,
       headerSummary: summary,
       rawCacheControl: rawCc,
     );
@@ -381,8 +378,8 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
     if (_isMutablePoison(cc, cdnCc, worstTtl)) {
       return _GradedFinding(
         finding: finding,
-        severity: FindingSeverity.fail,
-        reason: _CacheReason.mutablePoison,
+        severity: .fail,
+        reason: .mutablePoison,
         headerSummary: headerSummary,
         rawCacheControl: rawCc,
         effectiveTtlSeconds: worstTtl,
@@ -393,9 +390,7 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
       return _GradedFinding(
         finding: finding,
         severity: _strictFailOrWarn(),
-        reason: isMissing
-            ? _CacheReason.mutableMissingHeader
-            : _CacheReason.mutableAmbiguousHeader,
+        reason: isMissing ? .mutableMissingHeader : .mutableAmbiguousHeader,
         headerSummary: headerSummary,
         rawCacheControl: rawCc,
       );
@@ -411,9 +406,7 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
     return _GradedFinding(
       finding: finding,
       severity: _resolveMutableTtlSeverity(isSafeHashedEntrypoint),
-      reason: isSafeHashedEntrypoint
-          ? _CacheReason.mutableShortTtl
-          : _CacheReason.mutableSuboptimalTtl,
+      reason: isSafeHashedEntrypoint ? .mutableShortTtl : .mutableSuboptimalTtl,
       headerSummary: headerSummary,
       rawCacheControl: rawCc,
       effectiveTtlSeconds: worstTtl,
@@ -440,16 +433,13 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
   static bool _isGitHubPagesHostLockedTtl(
     HostPlatform detectedPlatform,
     int ttl,
-  ) =>
-      detectedPlatform == HostPlatform.githubPages &&
-      ttl <= shortEntrypointMaxAgeSeconds;
+  ) => detectedPlatform == .githubPages && ttl <= shortEntrypointMaxAgeSeconds;
 
-  FindingSeverity _strictFailOrWarn() =>
-      strictContentHash ? FindingSeverity.fail : FindingSeverity.warn;
+  FindingSeverity _strictFailOrWarn() => strictContentHash ? .fail : .warn;
 
   FindingSeverity _resolveMutableTtlSeverity(bool isSafeHashedEntrypoint) {
-    if (strictContentHash) return FindingSeverity.fail;
-    return isSafeHashedEntrypoint ? FindingSeverity.info : FindingSeverity.warn;
+    if (strictContentHash) return .fail;
+    return isSafeHashedEntrypoint ? .info : .warn;
   }
 
   _GradedFinding _gradeMutableWithoutResponse(
@@ -461,20 +451,18 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
     if (finding.message.toLowerCase().contains('immutable')) {
       return _GradedFinding(
         finding: finding,
-        severity: FindingSeverity.fail,
-        reason: _CacheReason.mutablePoison,
+        severity: .fail,
+        reason: .mutablePoison,
         headerSummary: headerSummary,
       );
     }
-    final isHostLocked = detectedPlatform == HostPlatform.githubPages;
+    final isHostLocked = detectedPlatform == .githubPages;
     final isSafeHashedEntrypoint =
         isHostLocked && usesContentHash && _isHashedBuildEntrypoint(finding);
     return _GradedFinding(
       finding: finding,
       severity: _resolveMutableTtlSeverity(isSafeHashedEntrypoint),
-      reason: isSafeHashedEntrypoint
-          ? _CacheReason.mutableShortTtl
-          : _CacheReason.mutableSuboptimalTtl,
+      reason: isSafeHashedEntrypoint ? .mutableShortTtl : .mutableSuboptimalTtl,
       headerSummary: headerSummary,
       isHostLocked: isHostLocked,
     );
@@ -500,7 +488,7 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
       return _GradedFinding(
         finding: finding,
         severity: _strictFailOrWarn(),
-        reason: _CacheReason.hashedUncached,
+        reason: .hashedUncached,
         headerSummary: headerSummary,
         rawCacheControl: rawCc,
         effectiveTtlSeconds: effectiveTtl,
@@ -510,7 +498,7 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
       return _GradedFinding(
         finding: finding,
         severity: _strictFailOrWarn(),
-        reason: _CacheReason.hashedShortTtl,
+        reason: .hashedShortTtl,
         headerSummary: headerSummary,
         rawCacheControl: rawCc,
         effectiveTtlSeconds: effectiveTtl,
@@ -522,8 +510,8 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
       finding: finding,
       severity: _resolveHashedOptimizableSeverity(missingImmutableOnly),
       reason: missingImmutableOnly
-          ? _CacheReason.hashedMissingImmutable
-          : _CacheReason.hashedOptimizableTtl,
+          ? .hashedMissingImmutable
+          : .hashedOptimizableTtl,
       headerSummary: headerSummary,
       rawCacheControl: rawCc,
       effectiveTtlSeconds: effectiveTtl,
@@ -536,18 +524,16 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
     required HostPlatform detectedPlatform,
     required String headerSummary,
   }) {
-    final isMissingImmutable = finding.severity == Severity.warn;
+    final isMissingImmutable = finding.severity == .warn;
     final severity = isMissingImmutable
         ? _resolveHashedOptimizableSeverity(true)
         : _strictFailOrWarn();
     return _GradedFinding(
       finding: finding,
       severity: severity,
-      reason: isMissingImmutable
-          ? _CacheReason.hashedMissingImmutable
-          : _CacheReason.hashedUncached,
+      reason: isMissingImmutable ? .hashedMissingImmutable : .hashedUncached,
       headerSummary: headerSummary,
-      isHostLocked: detectedPlatform == HostPlatform.githubPages,
+      isHostLocked: detectedPlatform == .githubPages,
     );
   }
 
@@ -565,8 +551,8 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
       effectiveTtl <= 0;
 
   FindingSeverity _resolveHashedOptimizableSeverity(bool missingImmutableOnly) {
-    if (!strictContentHash) return FindingSeverity.info;
-    return missingImmutableOnly ? FindingSeverity.warn : FindingSeverity.fail;
+    if (!strictContentHash) return .info;
+    return missingImmutableOnly ? .warn : .fail;
   }
 
   _GradedFinding _gradeNegative404(
@@ -592,10 +578,8 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
     );
     return _GradedFinding(
       finding: finding,
-      severity: broken ? FindingSeverity.fail : FindingSeverity.warn,
-      reason: broken
-          ? _CacheReason.negative404Broken
-          : _CacheReason.negative404Suboptimal,
+      severity: broken ? .fail : .warn,
+      reason: broken ? .negative404Broken : .negative404Suboptimal,
       headerSummary: headerSummary,
       rawCacheControl: rawCc,
       effectiveTtlSeconds: effectiveTtl,
@@ -608,16 +592,14 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
     required String headerSummary,
   }) {
     final broken =
-        finding.severity == Severity.fail &&
+        finding.severity == .fail &&
         (usesContentHash ||
             strictContentHash ||
             finding.message.toLowerCase().contains('immutable'));
     return _GradedFinding(
       finding: finding,
-      severity: broken ? FindingSeverity.fail : FindingSeverity.warn,
-      reason: broken
-          ? _CacheReason.negative404Broken
-          : _CacheReason.negative404Suboptimal,
+      severity: broken ? .fail : .warn,
+      reason: broken ? .negative404Broken : .negative404Suboptimal,
       headerSummary: headerSummary,
     );
   }
@@ -643,11 +625,11 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
     final severity = _worstSeverity(hostLocked);
     final observedCc = _observedCacheControl(hostLocked) ?? 'max-age=600';
 
-    if (severity == FindingSeverity.fail) {
+    if (severity == .fail) {
       return AuditFinding(
-        id: FindingId.hostLockedCacheControl,
-        severity: FindingSeverity.fail,
-        owner: FindingOwner.platform,
+        id: .hostLockedCacheControl,
+        severity: .fail,
+        owner: .platform,
         title:
             'GitHub Pages fixed Cache-Control ($observedCc) violates strict '
             '--content-hash rules',
@@ -661,11 +643,11 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
       );
     }
 
-    if (severity == FindingSeverity.info) {
+    if (severity == .info) {
       return AuditFinding(
-        id: FindingId.hostLockedCacheControl,
-        severity: FindingSeverity.info,
-        owner: FindingOwner.platform,
+        id: .hostLockedCacheControl,
+        severity: .info,
+        owner: .platform,
         title:
             'GitHub Pages fixed Cache-Control ($observedCc) is functional '
             'but optimizable',
@@ -687,9 +669,9 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
         ? '${paths.length} path(s) including unhashed artifacts'
         : '${paths.length} unhashed path(s)';
     return AuditFinding(
-      id: FindingId.hostLockedCacheControl,
-      severity: FindingSeverity.warn,
-      owner: FindingOwner.platform,
+      id: .hostLockedCacheControl,
+      severity: .warn,
+      owner: .platform,
       title:
           'GitHub Pages fixed Cache-Control ($observedCc) across $scopeLabel',
       detail:
@@ -739,7 +721,7 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
     return AuditFinding(
       id: ruleId,
       severity: severity,
-      owner: FindingOwner.app,
+      owner: .app,
       title: copy.title,
       detail: copy.detail,
       remediation: copy.remediation,
@@ -748,15 +730,15 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
 
   bool _isStrictNonPoisonFail(_GradedFinding graded) =>
       strictContentHash &&
-      graded.severity == FindingSeverity.fail &&
+      graded.severity == .fail &&
       const <_CacheReason>{
-        _CacheReason.mutableShortTtl,
-        _CacheReason.mutableSuboptimalTtl,
-        _CacheReason.mutableMissingHeader,
-        _CacheReason.mutableAmbiguousHeader,
-        _CacheReason.hashedOptimizableTtl,
-        _CacheReason.hashedUncached,
-        _CacheReason.hashedShortTtl,
+        .mutableShortTtl,
+        .mutableSuboptimalTtl,
+        .mutableMissingHeader,
+        .mutableAmbiguousHeader,
+        .hashedOptimizableTtl,
+        .hashedUncached,
+        .hashedShortTtl,
       }.contains(graded.reason);
 
   static ({String title, String detail, String? remediation})
@@ -797,7 +779,7 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
         'content-hashed assets.';
 
     return switch (first.reason) {
-      _CacheReason.mutableShortTtl => (
+      .mutableShortTtl => (
         title: 'Optimizable entrypoint Cache-Control ($pathLabel)',
         detail:
             '$pathsJoined: ${first.headerSummary}. Content-hashed assets '
@@ -805,7 +787,7 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
             'delay new deployments by up to ${ttl ?? 600}s.',
         remediation: mutableRem,
       ),
-      _CacheReason.mutableSuboptimalTtl => (
+      .mutableSuboptimalTtl => (
         title: 'Suboptimal Cache-Control ($pathLabel)',
         detail: _mutableSuboptimalDetail(
           pathsJoined: pathsJoined,
@@ -816,14 +798,14 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
         ),
         remediation: mutableRem,
       ),
-      _CacheReason.mutableMissingHeader => (
+      .mutableMissingHeader => (
         title: 'Missing Cache-Control header ($pathLabel)',
         detail:
             '$pathsJoined: ${first.headerSummary}; browsers fall back to '
             'heuristic freshness (RFC 9111 Section 4.2.2).',
         remediation: mutableRem,
       ),
-      _CacheReason.mutableAmbiguousHeader => (
+      .mutableAmbiguousHeader => (
         title: 'Ambiguous Cache-Control on mutable resource ($pathLabel)',
         detail:
             '$pathsJoined: ${first.headerSummary}. Explicitly set '
@@ -831,7 +813,7 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
             'when set) without conflicting or implicit-TTL directives.',
         remediation: mutableRem,
       ),
-      _CacheReason.mutablePoison => (
+      .mutablePoison => (
         title: 'Cache poisoning risk on mutable resource ($pathLabel)',
         detail:
             '$pathsJoined: ${first.headerSummary}. Caching mutable entrypoints '
@@ -839,7 +821,7 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
             'versions.',
         remediation: mutableRem,
       ),
-      _CacheReason.hashedMissingImmutable => (
+      .hashedMissingImmutable => (
         title: 'Hashed asset missing immutable directive ($pathLabel)',
         detail:
             '$pathsJoined: ${first.headerSummary}. Long max-age already caches '
@@ -847,7 +829,7 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
             'skips reload revalidation in Firefox and Safari (RFC 8246).',
         remediation: hashedRem,
       ),
-      _CacheReason.hashedOptimizableTtl => (
+      .hashedOptimizableTtl => (
         title: 'Optimizable hashed asset Cache-Control ($pathLabel)',
         detail:
             '$pathsJoined: ${first.headerSummary}. Repeat visits cache within '
@@ -855,7 +837,7 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
             'avoids avoidable revalidation.',
         remediation: hashedRem,
       ),
-      _CacheReason.hashedUncached => (
+      .hashedUncached => (
         title: 'Hashed asset caching disabled or private ($pathLabel)',
         detail:
             '$pathsJoined: ${first.headerSummary}. Content-hashed assets are '
@@ -863,7 +845,7 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
             'max-age=0 forfeits repeat-visit and shared CDN caching.',
         remediation: hashedRem,
       ),
-      _CacheReason.hashedShortTtl => (
+      .hashedShortTtl => (
         title: 'Hashed asset Cache-Control TTL is very short ($pathLabel)',
         detail:
             '$pathsJoined: ${first.headerSummary} (${ttl ?? 0}s). Capping '
@@ -871,7 +853,7 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
             'caching.',
         remediation: hashedRem,
       ),
-      _CacheReason.negative404Suboptimal => (
+      .negative404Suboptimal => (
         title: _negative404SuboptimalTitle(
           pathLabel: pathLabel,
           usesContentHash: usesContentHash,
@@ -884,14 +866,14 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
         ),
         remediation: _negative404Remediation(detectedPlatform),
       ),
-      _CacheReason.negative404Broken => (
+      .negative404Broken => (
         title: 'Aggressive 404 negative caching ($pathLabel)',
         detail: group.length == 1
             ? first.finding.message
             : '$pathsJoined: ${first.finding.message}',
         remediation: _negative404Remediation(detectedPlatform),
       ),
-      _CacheReason.firebaseEdgePass => (
+      .firebaseEdgePass => (
         title: 'Firebase Hosting edge caching bypassed ($pathLabel)',
         detail: group.length == 1
             ? first.finding.message
@@ -900,7 +882,7 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
             'Use "Cache-Control: max-age=0, must-revalidate" instead of '
             'no-cache, no-store, or private on Firebase Hosting.',
       ),
-      _CacheReason.httpError || _CacheReason.generic => (
+      .httpError || .generic => (
         title: '${ruleId.code} ($pathLabel)',
         detail: group.length == 1
             ? first.finding.message
@@ -947,7 +929,7 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
   }
 
   static String _mutableRemediation(HostPlatform detectedPlatform) =>
-      detectedPlatform == HostPlatform.firebase
+      detectedPlatform == .firebase
       ? 'Add a {"source": "**"} rule with "Cache-Control: max-age=0, '
             'must-revalidate" in firebase.json to override Firebase Hosting\'s '
             '3600s default while keeping Fastly edge 304s.'
@@ -955,7 +937,7 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
             'mutable entrypoints and unhashed manifests.';
 
   static String _negative404Remediation(HostPlatform detectedPlatform) =>
-      detectedPlatform == HostPlatform.firebase
+      detectedPlatform == .firebase
       ? 'Add a {"source": "404.html"} rule with "Cache-Control: max-age=0, '
             'must-revalidate" in firebase.json.'
       : 'Serve 404 responses with "Cache-Control: no-cache" or "max-age=0, '
@@ -964,13 +946,16 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
   static CachingPosture _computePosture(List<AuditFinding> findings) {
     var posture = CachingPosture.optimal;
     for (final f in findings) {
-      if (f.category != FindingCategory.caching) continue;
-      if (f.severity == FindingSeverity.fail) return CachingPosture.broken;
-      if (f.severity == FindingSeverity.warn) {
-        posture = CachingPosture.suboptimal;
-      } else if (f.severity == FindingSeverity.info &&
-          posture == CachingPosture.optimal) {
-        posture = CachingPosture.optimizable;
+      if (f.category != .caching) continue;
+      switch (f.severity) {
+        case .fail:
+          return .broken;
+        case .warn:
+          posture = .suboptimal;
+        case .info when posture == .optimal:
+          posture = .optimizable;
+        case .info || .ok:
+          break;
       }
     }
     return posture;
@@ -980,17 +965,17 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
       finding.message.startsWith('Returned HTTP ') ||
       (resp != null &&
           resp.statusCode >= 400 &&
-          finding.ruleId != FindingId.negativeCache404);
+          finding.ruleId != .negativeCache404);
 
   static bool _isHashedBuildEntrypoint(CheckFinding finding) =>
-      finding.ruleId == FindingId.indexCacheHeader ||
-      finding.ruleId == FindingId.bootstrapCacheHeader ||
-      (finding.ruleId == FindingId.mutableAssetCacheHeader &&
+      finding.ruleId == .indexCacheHeader ||
+      finding.ruleId == .bootstrapCacheHeader ||
+      (finding.ruleId == .mutableAssetCacheHeader &&
           finding.path == 'precache_manifest.json');
 
   static bool _isHashedCacheRule(CheckFinding finding) =>
-      finding.ruleId == FindingId.hashedManifestCacheHeader ||
-      (finding.ruleId == FindingId.hashedAssetCacheHeader &&
+      finding.ruleId == .hashedManifestCacheHeader ||
+      (finding.ruleId == .hashedAssetCacheHeader &&
           _hashedPattern.hasMatch(finding.path));
 
   static int? _worstMutableTtl(CacheDirectives cc, CacheDirectives? cdnCc) {
@@ -1040,8 +1025,8 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
   static FindingSeverity _worstSeverity(List<_GradedFinding> items) {
     var worst = FindingSeverity.info;
     for (final item in items) {
-      if (item.severity == FindingSeverity.fail) return FindingSeverity.fail;
-      if (item.severity == FindingSeverity.warn) worst = FindingSeverity.warn;
+      if (item.severity == .fail) return .fail;
+      if (item.severity == .warn) worst = .warn;
     }
     return worst;
   }
@@ -1074,8 +1059,8 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
   static String? _header(http.Response resp, String lowerName) {
     final direct = resp.headers[lowerName];
     if (direct != null) return direct;
-    for (final entry in resp.headers.entries) {
-      if (entry.key.toLowerCase() == lowerName) return entry.value;
+    for (final MapEntry(:key, :value) in resp.headers.entries) {
+      if (key.toLowerCase() == lowerName) return value;
     }
     return null;
   }

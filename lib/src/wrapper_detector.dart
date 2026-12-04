@@ -143,14 +143,12 @@ final class WrapperDetector {
     required String? spaHint,
   }) {
     if (hasFlutter) {
-      return hasRocketLoader
-          ? WrapperKind.rocketLoader
-          : WrapperKind.standalone;
+      return hasRocketLoader ? .rocketLoader : .standalone;
     }
-    if (hasIframes) return WrapperKind.iframeEmbed;
-    if (hasRocketLoader) return WrapperKind.rocketLoader;
-    if (spaHint != null) return WrapperKind.jsHydratedSpa;
-    return WrapperKind.unknown;
+    if (hasIframes) return .iframeEmbed;
+    if (hasRocketLoader) return .rocketLoader;
+    if (spaHint != null) return .jsHydratedSpa;
+    return .unknown;
   }
 
   static List<IframeEmbedInfo> _extractIframes(String html) {

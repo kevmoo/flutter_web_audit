@@ -11,7 +11,7 @@ enum Severity {
   warn,
   fail;
 
-  static const Severity error = Severity.fail;
+  static const Severity error = .fail;
 }
 
 enum HostPlatform { auto, firebase, githubPages, generic }
@@ -21,7 +21,7 @@ enum HostPlatform { auto, firebase, githubPages, generic }
 HostPlatform detectHostPlatform(Map<String, String> headers, {Uri? uri}) {
   final vary = (_lookupHeader(headers, 'vary') ?? '').toLowerCase();
   if (vary.contains('x-fh-requested-host')) {
-    return HostPlatform.firebase;
+    return .firebase;
   }
   final server = (_lookupHeader(headers, 'server') ?? '').trim().toLowerCase();
   final hasGitHubHeader = _lookupHeader(headers, 'x-github-request-id') != null;
@@ -29,16 +29,16 @@ HostPlatform detectHostPlatform(Map<String, String> headers, {Uri? uri}) {
   if (server == 'github.com' ||
       hasGitHubHeader ||
       host.endsWith('.github.io')) {
-    return HostPlatform.githubPages;
+    return .githubPages;
   }
-  return HostPlatform.generic;
+  return .generic;
 }
 
 String? _lookupHeader(Map<String, String> headers, String lowerName) {
   final direct = headers[lowerName];
   if (direct != null) return direct;
-  for (final entry in headers.entries) {
-    if (entry.key.toLowerCase() == lowerName) return entry.value;
+  for (final MapEntry(:key, :value) in headers.entries) {
+    if (key.toLowerCase() == lowerName) return value;
   }
   return null;
 }
@@ -226,7 +226,7 @@ final class UrlChecker {
   UrlChecker(
     this.targetUrl, {
     http.Client? client,
-    this.platform = HostPlatform.auto,
+    this.platform = .auto,
     this.minCompressionBytes = 1024,
     this.requireWasm = true,
     this.verbose = false,
@@ -252,7 +252,7 @@ final class UrlChecker {
   static Future<void> checkUrl(
     String targetUrl, {
     bool verbose = false,
-    HostPlatform platform = HostPlatform.auto,
+    HostPlatform platform = .auto,
     bool requireWasm = true,
   }) async {
     final checker = UrlChecker(
@@ -273,9 +273,9 @@ final class UrlChecker {
     print('🌐 Detected platform: ${report.detectedPlatform.name}');
     for (final finding in report.findings) {
       final icon = switch (finding.severity) {
-        Severity.ok => '✅ [PASS]',
-        Severity.warn => '⚠️ [WARN]',
-        Severity.fail => '❌ [FAIL]',
+        .ok => '✅ [PASS]',
+        .warn => '⚠️ [WARN]',
+        .fail => '❌ [FAIL]',
       };
       print(
         '$icon (${finding.ruleId.code}) ${finding.path}: ${finding.message}',
@@ -296,7 +296,7 @@ final class UrlChecker {
       final baseUri = _normalizeBaseUri(targetUrl);
       final findings = <CheckFinding>[];
       final artifacts = _ArtifactCollector(baseUri);
-      var detectedPlatform = platform == HostPlatform.auto
+      var detectedPlatform = platform == .auto
           ? HostPlatform.generic
           : platform;
 
@@ -350,9 +350,9 @@ final class UrlChecker {
     HostPlatform current,
     Map<String, String> headers,
   ) {
-    if (platform != HostPlatform.auto) return platform;
+    if (platform != .auto) return platform;
     final detected = detectHostPlatform(headers, uri: Uri.tryParse(targetUrl));
-    return detected == HostPlatform.generic ? current : detected;
+    return detected == .generic ? current : detected;
   }
 
   static bool _isHtmlSpaFallback(http.Response resp) {
@@ -374,8 +374,8 @@ final class UrlChecker {
         : '';
     findings.add(
       CheckFinding(
-        ruleId: FindingId.spaRewritePoisoning,
-        severity: Severity.fail,
+        ruleId: .spaRewritePoisoning,
+        severity: .fail,
         path: path,
         message:
             'SPA catch-all rewrite poisoning: $path returned HTTP '
@@ -406,7 +406,7 @@ final class UrlChecker {
     _evaluateRootResponse(
       resp: indexResp,
       label: indexLabel,
-      ruleId: FindingId.indexCacheHeader,
+      ruleId: .indexCacheHeader,
       detectedPlatform: detected,
       findings: findings,
     );
@@ -433,8 +433,8 @@ final class UrlChecker {
     if (etag == null && lastModified == null) {
       findings.add(
         CheckFinding(
-          ruleId: FindingId.revalidationValidators,
-          severity: Severity.warn,
+          ruleId: .revalidationValidators,
+          severity: .warn,
           path: indexLabel,
           message:
               'Missing ETag and Last-Modified validators; browsers cannot '
@@ -455,41 +455,40 @@ final class UrlChecker {
         headers: <String, String>{'If-None-Match': '"$etag"'},
       );
     }
-    if (condResp.statusCode == 304) {
-      findings.add(
-        CheckFinding(
-          ruleId: FindingId.conditionalRevalidation304,
-          severity: Severity.ok,
-          path: indexLabel,
-          message:
-              'Conditional GET with If-None-Match returned 304 Not Modified.',
-        ),
-      );
-    } else if (condResp.statusCode == 200 &&
-        _isLocalhost(indexUri) &&
-        !etag.startsWith('"')) {
-      findings.add(
-        CheckFinding(
-          ruleId: FindingId.conditionalRevalidation304,
-          severity: Severity.ok,
-          path: indexLabel,
-          message:
-              'Local Firebase superstatic emulator emitted unquoted ETag '
-              '($etag); production Firebase Hosting CDN serves standard 304 '
-              'Not Modified.',
-        ),
-      );
-    } else if (condResp.statusCode == 200) {
-      findings.add(
-        CheckFinding(
-          ruleId: FindingId.conditionalRevalidation304,
-          severity: Severity.warn,
-          path: indexLabel,
-          message:
-              'Conditional GET with If-None-Match: $etag returned 200 OK '
-              'instead of 304 Not Modified.',
-        ),
-      );
+    switch (condResp.statusCode) {
+      case 304:
+        findings.add(
+          CheckFinding(
+            ruleId: .conditionalRevalidation304,
+            severity: .ok,
+            path: indexLabel,
+            message:
+                'Conditional GET with If-None-Match returned 304 Not Modified.',
+          ),
+        );
+      case 200 when _isLocalhost(indexUri) && !etag.startsWith('"'):
+        findings.add(
+          CheckFinding(
+            ruleId: .conditionalRevalidation304,
+            severity: .ok,
+            path: indexLabel,
+            message:
+                'Local Firebase superstatic emulator emitted unquoted ETag '
+                '($etag); production Firebase Hosting CDN serves standard 304 '
+                'Not Modified.',
+          ),
+        );
+      case 200:
+        findings.add(
+          CheckFinding(
+            ruleId: .conditionalRevalidation304,
+            severity: .warn,
+            path: indexLabel,
+            message:
+                'Conditional GET with If-None-Match: $etag returned 200 OK '
+                'instead of 304 Not Modified.',
+          ),
+        );
     }
   }
 
@@ -521,7 +520,7 @@ final class UrlChecker {
     _evaluateRootResponse(
       resp: bootstrapResp,
       label: 'flutter_bootstrap.js',
-      ruleId: FindingId.bootstrapCacheHeader,
+      ruleId: .bootstrapCacheHeader,
       detectedPlatform: detected,
       findings: findings,
     );
@@ -586,8 +585,8 @@ final class UrlChecker {
       final label = hasNonEmptyWasmPath ? mainWasmPath : 'dart2wasm';
       findings.add(
         CheckFinding(
-          ruleId: FindingId.wasmBuildTarget,
-          severity: Severity.ok,
+          ruleId: .wasmBuildTarget,
+          severity: .ok,
           path: 'flutter_bootstrap.js',
           message:
               'WebAssembly (dart2wasm) build target detected in '
@@ -597,8 +596,8 @@ final class UrlChecker {
     } else if (requireWasm) {
       findings.add(
         const CheckFinding(
-          ruleId: FindingId.wasmBuildTarget,
-          severity: Severity.warn,
+          ruleId: .wasmBuildTarget,
+          severity: .warn,
           path: 'flutter_bootstrap.js',
           message:
               'No WebAssembly (dart2wasm) build target detected in '
@@ -610,8 +609,8 @@ final class UrlChecker {
     } else {
       findings.add(
         const CheckFinding(
-          ruleId: FindingId.wasmBuildTarget,
-          severity: Severity.ok,
+          ruleId: .wasmBuildTarget,
+          severity: .ok,
           path: 'flutter_bootstrap.js',
           message:
               'JS-only build target in flutter_bootstrap.js allowed via '
@@ -636,9 +635,9 @@ final class UrlChecker {
       findings.add(
         CheckFinding(
           ruleId: target.isManifest
-              ? FindingId.hashedManifestCacheHeader
-              : FindingId.hashedAssetCacheHeader,
-          severity: Severity.fail,
+              ? .hashedManifestCacheHeader
+              : .hashedAssetCacheHeader,
+          severity: .fail,
           path: target.path,
           message: 'Returned HTTP ${resp.statusCode}.',
         ),
@@ -660,8 +659,8 @@ final class UrlChecker {
         resp: resp,
         path: target.path,
         ruleId: target.isManifest
-            ? FindingId.hashedManifestCacheHeader
-            : FindingId.hashedAssetCacheHeader,
+            ? .hashedManifestCacheHeader
+            : .hashedAssetCacheHeader,
         findings: findings,
       );
     } else {
@@ -670,8 +669,8 @@ final class UrlChecker {
         path: target.path,
         label: target.label,
         ruleId: target.isManifest
-            ? FindingId.mutableAssetCacheHeader
-            : FindingId.hashedAssetCacheHeader,
+            ? .mutableAssetCacheHeader
+            : .hashedAssetCacheHeader,
         findings: findings,
       );
     }
@@ -696,7 +695,7 @@ final class UrlChecker {
       findings.add(
         CheckFinding(
           ruleId: ruleId,
-          severity: Severity.fail,
+          severity: .fail,
           path: path,
           message:
               'Unhashed $label ($path) is cached with '
@@ -709,7 +708,7 @@ final class UrlChecker {
       findings.add(
         CheckFinding(
           ruleId: ruleId,
-          severity: Severity.ok,
+          severity: .ok,
           path: path,
           message: 'Unhashed $label properly revalidates.',
         ),
@@ -744,7 +743,7 @@ final class UrlChecker {
       resp: manifestResp,
       path: defaultManifestPath,
       label: 'manifest',
-      ruleId: FindingId.mutableAssetCacheHeader,
+      ruleId: .mutableAssetCacheHeader,
       findings: findings,
     );
     return detected;
@@ -778,7 +777,7 @@ final class UrlChecker {
         resp: manifestResp,
         path: precacheManifestPath,
         label: 'precache manifest',
-        ruleId: FindingId.mutableAssetCacheHeader,
+        ruleId: .mutableAssetCacheHeader,
         findings: findings,
       );
 
@@ -812,8 +811,8 @@ final class UrlChecker {
     if (issues.isNotEmpty) {
       findings.add(
         CheckFinding(
-          ruleId: FindingId.precacheManifestIntegrity,
-          severity: Severity.fail,
+          ruleId: .precacheManifestIntegrity,
+          severity: .fail,
           path: 'precache_manifest.json',
           message:
               'Invalid precache_manifest.json entries: '
@@ -823,8 +822,8 @@ final class UrlChecker {
     } else {
       findings.add(
         const CheckFinding(
-          ruleId: FindingId.precacheManifestIntegrity,
-          severity: Severity.ok,
+          ruleId: .precacheManifestIntegrity,
+          severity: .ok,
           path: 'precache_manifest.json',
           message:
               'All entries in precache_manifest.json have consistent content '
@@ -939,8 +938,8 @@ final class UrlChecker {
     } else if (probeResp.statusCode == 404) {
       findings.add(
         CheckFinding(
-          ruleId: FindingId.spaRewritePoisoning,
-          severity: Severity.ok,
+          ruleId: .spaRewritePoisoning,
+          severity: .ok,
           path: probePath,
           message: 'Missing hashed asset returned 404 Not Found.',
         ),
@@ -966,7 +965,7 @@ final class UrlChecker {
       findings.add(
         CheckFinding(
           ruleId: ruleId,
-          severity: Severity.fail,
+          severity: .fail,
           path: label,
           message: 'Returned HTTP ${resp.statusCode}.',
         ),
@@ -979,7 +978,7 @@ final class UrlChecker {
       findings.add(
         CheckFinding(
           ruleId: ruleId,
-          severity: Severity.fail,
+          severity: .fail,
           path: label,
           message:
               'Missing Cache-Control header! Must be max-age=0, '
@@ -991,7 +990,7 @@ final class UrlChecker {
 
     final cc = CacheDirectives.parse(rawCc);
     if (!cc.isRevalidatingOrZero || !_isSharedEdgeRootCacheOk(resp, cc)) {
-      final fbPrescription = detectedPlatform == HostPlatform.firebase
+      final fbPrescription = detectedPlatform == .firebase
           ? ' On Firebase Hosting, add a {"source": "**"} rule with '
                 '"max-age=0, must-revalidate" to override the 3600s default '
                 'while keeping Fastly edge 304s.'
@@ -999,7 +998,7 @@ final class UrlChecker {
       findings.add(
         CheckFinding(
           ruleId: ruleId,
-          severity: Severity.fail,
+          severity: .fail,
           path: label,
           message:
               'Risky caching headers on root $label (Cache-Control: "$rawCc", '
@@ -1013,18 +1012,18 @@ final class UrlChecker {
     findings.add(
       CheckFinding(
         ruleId: ruleId,
-        severity: Severity.ok,
+        severity: .ok,
         path: label,
         message: 'Revalidating ($rawCc).',
       ),
     );
 
-    if (detectedPlatform == HostPlatform.firebase &&
+    if (detectedPlatform == .firebase &&
         (cc.noCache || cc.noStore || cc.privateDirective)) {
       findings.add(
         CheckFinding(
-          ruleId: FindingId.firebaseFastlyCachePass,
-          severity: Severity.warn,
+          ruleId: .firebaseFastlyCachePass,
+          severity: .warn,
           path: label,
           message:
               'Firebase Hosting Fastly VCL executes return(pass) when '
@@ -1056,7 +1055,7 @@ final class UrlChecker {
       findings.add(
         CheckFinding(
           ruleId: ruleId,
-          severity: Severity.fail,
+          severity: .fail,
           path: path,
           message:
               'Missing Cache-Control header on hashed asset! Expected '
@@ -1071,12 +1070,12 @@ final class UrlChecker {
         cc.noStore ||
         cc.privateDirective ||
         cc.maxAge == null ||
-        cc.maxAge! < 31536000 ||
-        (cc.sMaxAge != null && cc.sMaxAge! < 31536000)) {
+        cc.maxAge! < 31_536_000 ||
+        (cc.sMaxAge != null && cc.sMaxAge! < 31_536_000)) {
       findings.add(
         CheckFinding(
           ruleId: ruleId,
-          severity: Severity.fail,
+          severity: .fail,
           path: path,
           message:
               'Hashed asset $path has insufficient or private caching '
@@ -1090,7 +1089,7 @@ final class UrlChecker {
       findings.add(
         CheckFinding(
           ruleId: ruleId,
-          severity: Severity.warn,
+          severity: .warn,
           path: path,
           message:
               'Hashed asset $path has max-age=${cc.maxAge} but is missing '
@@ -1104,7 +1103,7 @@ final class UrlChecker {
     findings.add(
       CheckFinding(
         ruleId: ruleId,
-        severity: Severity.ok,
+        severity: .ok,
         path: path,
         message: 'Aggressively cached ($rawCc).',
       ),
@@ -1124,8 +1123,8 @@ final class UrlChecker {
       if (mediaType != 'application/wasm') {
         findings.add(
           CheckFinding(
-            ruleId: FindingId.wasmMimeType,
-            severity: Severity.fail,
+            ruleId: .wasmMimeType,
+            severity: .fail,
             path: path,
             message:
                 'Invalid .wasm MIME type "$rawContentType". '
@@ -1136,8 +1135,8 @@ final class UrlChecker {
       } else {
         findings.add(
           CheckFinding(
-            ruleId: FindingId.wasmMimeType,
-            severity: Severity.ok,
+            ruleId: .wasmMimeType,
+            severity: .ok,
             path: path,
             message: 'Valid .wasm MIME type ($mediaType).',
           ),
@@ -1148,8 +1147,8 @@ final class UrlChecker {
           mediaType != 'application/javascript') {
         findings.add(
           CheckFinding(
-            ruleId: FindingId.javascriptMimeType,
-            severity: Severity.fail,
+            ruleId: .javascriptMimeType,
+            severity: .fail,
             path: path,
             message:
                 'Invalid JavaScript MIME type "$rawContentType" for $path. '
@@ -1159,8 +1158,8 @@ final class UrlChecker {
       } else {
         findings.add(
           CheckFinding(
-            ruleId: FindingId.javascriptMimeType,
-            severity: Severity.ok,
+            ruleId: .javascriptMimeType,
+            severity: .ok,
             path: path,
             message: 'Valid JavaScript MIME type ($mediaType).',
           ),
@@ -1169,11 +1168,10 @@ final class UrlChecker {
     }
   }
 
-  static bool _isLocalhost(Uri uri) =>
-      uri.host == '127.0.0.1' ||
-      uri.host == 'localhost' ||
-      uri.host == '::1' ||
-      uri.host == '[::1]';
+  static bool _isLocalhost(Uri uri) => switch (uri.host) {
+    '127.0.0.1' || 'localhost' || '::1' || '[::1]' => true,
+    _ => false,
+  };
 
   static bool _isLocalSuperstatic404(Uri baseUri, http.Response resp) {
     if (!_isLocalhost(baseUri)) return false;
@@ -1212,8 +1210,8 @@ final class UrlChecker {
       if (_isLocalSuperstaticUncompressed(resp)) {
         findings.add(
           CheckFinding(
-            ruleId: FindingId.payloadCompression,
-            severity: Severity.ok,
+            ruleId: .payloadCompression,
+            severity: .ok,
             path: path,
             message:
                 'Local Firebase superstatic emulator serves uncompressed '
@@ -1225,8 +1223,8 @@ final class UrlChecker {
       }
       findings.add(
         CheckFinding(
-          ruleId: FindingId.payloadCompression,
-          severity: Severity.warn,
+          ruleId: .payloadCompression,
+          severity: .warn,
           path: path,
           message:
               'Payload ($contentLength bytes) is served without '
@@ -1240,8 +1238,8 @@ final class UrlChecker {
     if (!vary.contains('accept-encoding') && !vary.contains('*')) {
       findings.add(
         CheckFinding(
-          ruleId: FindingId.varyAcceptEncoding,
-          severity: Severity.warn,
+          ruleId: .varyAcceptEncoding,
+          severity: .warn,
           path: path,
           message:
               'Compressed payload ($encoding) is missing '
@@ -1252,8 +1250,8 @@ final class UrlChecker {
     } else {
       findings.add(
         CheckFinding(
-          ruleId: FindingId.payloadCompression,
-          severity: Severity.ok,
+          ruleId: .payloadCompression,
+          severity: .ok,
           path: path,
           message: 'Compressed ($encoding) with Vary: Accept-Encoding.',
         ),
@@ -1276,8 +1274,8 @@ final class UrlChecker {
       if (_isLocalSuperstatic404(baseUri, resp)) {
         findings.add(
           CheckFinding(
-            ruleId: FindingId.negativeCache404,
-            severity: Severity.ok,
+            ruleId: .negativeCache404,
+            severity: .ok,
             path: path,
             message:
                 'Local Firebase superstatic emulator applies request-path '
@@ -1288,14 +1286,14 @@ final class UrlChecker {
         );
         return;
       }
-      final fbPrescription = detectedPlatform == HostPlatform.firebase
+      final fbPrescription = detectedPlatform == .firebase
           ? ' On Firebase Hosting, add a {"source": "404.html"} rule with '
                 '"max-age=0, must-revalidate".'
           : '';
       findings.add(
         CheckFinding(
-          ruleId: FindingId.negativeCache404,
-          severity: Severity.fail,
+          ruleId: .negativeCache404,
+          severity: .fail,
           path: path,
           message:
               '404 response for hashed path carries aggressive Cache-Control: '
@@ -1308,8 +1306,8 @@ final class UrlChecker {
         effectiveMaxAge <= 60) {
       findings.add(
         CheckFinding(
-          ruleId: FindingId.negativeCache404,
-          severity: Severity.warn,
+          ruleId: .negativeCache404,
+          severity: .warn,
           path: path,
           message: '404 response caches for ${effectiveMaxAge}s ("$rawCc").',
         ),
@@ -1317,8 +1315,8 @@ final class UrlChecker {
     } else {
       findings.add(
         CheckFinding(
-          ruleId: FindingId.negativeCache404,
-          severity: Severity.ok,
+          ruleId: .negativeCache404,
+          severity: .ok,
           path: path,
           message: '404 response does not cache stale missing assets.',
         ),

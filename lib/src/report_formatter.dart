@@ -259,12 +259,12 @@ final class ReportFormatter {
     _writeFindingsSection(
       buf,
       heading: 'App-Actionable Wins',
-      findings: _selectByOwner(findings, FindingOwner.app),
+      findings: _selectByOwner(findings, .app),
     );
     _writeFindingsSection(
       buf,
       heading: 'Platform Rough Edges',
-      findings: _selectByOwner(findings, FindingOwner.platform),
+      findings: _selectByOwner(findings, .platform),
     );
   }
 
@@ -385,10 +385,10 @@ final class ReportFormatter {
   }
 
   static int _severityRank(FindingSeverity severity) => switch (severity) {
-    FindingSeverity.fail => 0,
-    FindingSeverity.warn => 1,
-    FindingSeverity.info => 2,
-    FindingSeverity.ok => 3,
+    .fail => 0,
+    .warn => 1,
+    .info => 2,
+    .ok => 3,
   };
 
   static void _writeFindingsSection(
@@ -406,10 +406,10 @@ final class ReportFormatter {
     }
     for (final f in findings) {
       final icon = switch (f.severity) {
-        FindingSeverity.fail => '❌',
-        FindingSeverity.warn => '⚠️',
-        FindingSeverity.info => 'ℹ️',
-        FindingSeverity.ok => '✅',
+        .fail => '❌',
+        .warn => '⚠️',
+        .info => 'ℹ️',
+        .ok => '✅',
       };
       final impact = f.impactBytes != null
           ? ' (${_formatBytes(f.impactBytes)})'
@@ -424,16 +424,12 @@ final class ReportFormatter {
     }
   }
 
-  static String _formatBytes(int? bytes) {
-    if (bytes == null) return '-';
-    if (bytes >= 1024 * 1024) {
-      return '${(bytes / (1024 * 1024)).toStringAsFixed(2)} MiB';
-    }
-    if (bytes >= 1024) {
-      return '${(bytes / 1024).toStringAsFixed(1)} KiB';
-    }
-    return '$bytes B';
-  }
+  static String _formatBytes(int? bytes) => switch (bytes) {
+    null => '-',
+    >= 1024 * 1024 => '${(bytes / (1024 * 1024)).toStringAsFixed(2)} MiB',
+    >= 1024 => '${(bytes / 1024).toStringAsFixed(1)} KiB',
+    _ => '$bytes B',
+  };
 
   static String _formatMs(int? ms) => ms == null ? '-' : '${ms}ms';
 }

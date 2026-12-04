@@ -78,9 +78,9 @@ void main() {
     await allowedJson.shouldExit(0);
 
     final parsed = jsonDecode(stdoutText) as Map<String, Object?>;
-    expect(parsed['wrapper_kind'], 'js_hydrated_spa');
-    expect(parsed['needs_tier1_wrapper_resolution'], isTrue);
-    expect(parsed['summary'], isA<Map<String, Object?>>());
+    expect(parsed, containsPair('wrapper_kind', 'js_hydrated_spa'));
+    expect(parsed, containsPair('needs_tier1_wrapper_resolution', isTrue));
+    expect(parsed, containsPair('summary', isA<Map<String, Object?>>()));
 
     final allowedMd = await TestProcess.start('dart', <String>[
       'run',

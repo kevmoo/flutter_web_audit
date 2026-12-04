@@ -8,15 +8,6 @@ import 'package:flutter_web_audit/flutter_web_audit.dart';
 import 'package:test/test.dart';
 import 'package:test_process/test_process.dart';
 
-bool _hasLocalChrome() {
-  try {
-    resolveChromeBinary();
-    return true;
-  } on ChromeLaunchException {
-    return false;
-  }
-}
-
 void main() {
   group('probe CLI validation and SSRF', () {
     test('exits 64 on missing URL, bad viewport, or bad timeout', () async {
@@ -170,8 +161,8 @@ void main() {
       final jsonMap = jsonDecode(
         ReportFormatter.formatProbeJson(report),
       ) as Map<String, Object?>;
-      expect(jsonMap['flutter_ready'], isTrue);
-      expect(jsonMap['warm_reload'], isA<Map<String, Object?>>());
+      expect(jsonMap, containsPair('flutter_ready', isTrue));
+      expect(jsonMap, containsPair('warm_reload', isA<Map<String, Object?>>()));
 
       final md = ReportFormatter.formatProbeMarkdown(report);
       expect(md, contains('# Flutter Web Runtime Probe'));
@@ -189,6 +180,8 @@ void main() {
 
   group(
     'probe CLI live Chrome',
+    timeout: const Timeout(Duration(seconds: 60)),
+    skip: _hasLocalChrome() ? false : 'No local Chrome binary installed',
     () {
       late HttpServer server;
 
@@ -222,9 +215,12 @@ void main() {
         final jsonOut = await jsonProc.stdoutStream().join('\n');
         await jsonProc.shouldExit(0);
         final parsed = jsonDecode(jsonOut) as Map<String, Object?>;
-        expect(parsed['flutter_ready'], isTrue);
-        expect(parsed['viewport'], <String, int>{'width': 1280, 'height': 720});
-        expect(parsed['summary'], isA<Map<String, Object?>>());
+        expect(parsed, containsPair('flutter_ready', isTrue));
+        expect(
+          parsed,
+          containsPair('viewport', <String, int>{'width': 1280, 'height': 720}),
+        );
+        expect(parsed, containsPair('summary', isA<Map<String, Object?>>()));
 
         final mdProc = await TestProcess.start('dart', <String>[
           'run',
@@ -240,9 +236,16 @@ void main() {
         expect(mdOut, contains('## Platform Rough Edges'));
       });
     },
-    timeout: const Timeout(Duration(seconds: 60)),
-    skip: _hasLocalChrome() ? false : 'No local Chrome binary installed',
   );
+}
+
+bool _hasLocalChrome() {
+  try {
+    resolveChromeBinary();
+    return true;
+  } on ChromeLaunchException {
+    return false;
+  }
 }
 
 const String _mockFlutterPageHtml = '''

@@ -374,10 +374,11 @@ final class _WasmParser(final Uint8List _bytes) {
       throw _WasmParseError('Unknown Wasm section ID: $sectionId');
     }
     _addSectionBytes(sectionName, sectionSize);
-    if (sectionId == 2) {
-      _parseImportSection(reader);
-    } else if (sectionId == 11) {
-      _parseDataSection(reader);
+    switch (sectionId) {
+      case 2:
+        _parseImportSection(reader);
+      case 11:
+        _parseDataSection(reader);
     }
   }
 
@@ -387,22 +388,21 @@ final class _WasmParser(final Uint8List _bytes) {
 
   void _parseCustomSection(_WasmReader reader, int sectionSize) {
     final name = reader.readUtf8Name();
-    if (name == 'name') {
-      _addSectionBytes('Custom(name)', sectionSize);
-      if (!_isStrippedModuleNameStub(reader)) {
-        _unstrippedNameSectionBytes += sectionSize;
-      }
-      return;
+    switch (name) {
+      case 'name':
+        _addSectionBytes('Custom(name)', sectionSize);
+        if (!_isStrippedModuleNameStub(reader)) {
+          _unstrippedNameSectionBytes += sectionSize;
+        }
+      case 'sourceMappingURL':
+        _addSectionBytes('Custom(sourceMappingURL)', sectionSize);
+        final url = reader.readUtf8Name();
+        if (url.isNotEmpty) {
+          _sourceMappingUrl = url;
+        }
+      default:
+        _addSectionBytes(_otherCustomSectionKey(name), sectionSize);
     }
-    if (name == 'sourceMappingURL') {
-      _addSectionBytes('Custom(sourceMappingURL)', sectionSize);
-      final url = reader.readUtf8Name();
-      if (url.isNotEmpty) {
-        _sourceMappingUrl = url;
-      }
-      return;
-    }
-    _addSectionBytes(_otherCustomSectionKey(name), sectionSize);
   }
 
   static bool _isStrippedModuleNameStub(_WasmReader reader) {
@@ -609,12 +609,7 @@ void _skipDataOffsetExpr(_WasmReader reader) {
         reader.skipS64();
       case 0x23:
         reader.readU32();
-      case 0x6A:
-      case 0x6B:
-      case 0x6C:
-      case 0x7C:
-      case 0x7D:
-      case 0x7E:
+      case 0x6A || 0x6B || 0x6C || 0x7C || 0x7D || 0x7E:
         break;
       default:
         throw _WasmParseError(
@@ -626,11 +621,10 @@ void _skipDataOffsetExpr(_WasmReader reader) {
   throw const _WasmParseError('Unterminated data offset expression');
 }
 
-bool _isPrintableAscii(int byte) =>
-    (byte >= 0x20 && byte <= 0x7E) ||
-    byte == 0x09 ||
-    byte == 0x0A ||
-    byte == 0x0D;
+bool _isPrintableAscii(int byte) => switch (byte) {
+  >= 0x20 && <= 0x7E || 0x09 || 0x0A || 0x0D => true,
+  _ => false,
+};
 
 final class const _BloatSample(final int bytes, final String label);
 
@@ -759,13 +753,15 @@ bool _isBase36CsvLookupTable(String text) {
   var commas = 0;
   var digits = 0;
   for (var i = 0; i < text.length; i++) {
-    final cu = text.codeUnitAt(i);
-    if (cu == 0x2C) {
-      commas++;
-    } else if (cu >= 0x30 && cu <= 0x39) {
-      digits++;
-    } else if (cu < 0x61 || cu > 0x7A) {
-      return false;
+    switch (text.codeUnitAt(i)) {
+      case 0x2C:
+        commas++;
+      case >= 0x30 && <= 0x39:
+        digits++;
+      case >= 0x61 && <= 0x7A:
+        break;
+      default:
+        return false;
     }
   }
   return commas * 20 >= text.length && digits * 4 >= text.length;
@@ -776,15 +772,15 @@ bool _isRleUnicodePropertyTable(String text) {
   var hasUpper = false;
   var hasLower = false;
   for (var i = 0; i < text.length; i++) {
-    final cu = text.codeUnitAt(i);
-    if (cu >= 0x30 && cu <= 0x39) {
-      digits++;
-    } else if (cu >= 0x41 && cu <= 0x5A) {
-      hasUpper = true;
-    } else if (cu >= 0x61 && cu <= 0x7A) {
-      hasLower = true;
-    } else {
-      return false;
+    switch (text.codeUnitAt(i)) {
+      case >= 0x30 && <= 0x39:
+        digits++;
+      case >= 0x41 && <= 0x5A:
+        hasUpper = true;
+      case >= 0x61 && <= 0x7A:
+        hasLower = true;
+      default:
+        return false;
     }
   }
   return hasUpper && hasLower && digits * 100 >= text.length * 35;
@@ -823,14 +819,7 @@ int _scanBase64RunEnd(String text, int start) {
   return end;
 }
 
-bool _isBase64BodyChar(int cu) =>
-    (cu >= 0x41 && cu <= 0x5A) ||
-    (cu >= 0x61 && cu <= 0x7A) ||
-    (cu >= 0x30 && cu <= 0x39) ||
-    cu == 0x2B ||
-    cu == 0x2F ||
-    cu == 0x2D ||
-    cu == 0x5F;
+bool _isBase64BodyChar(int cu) => _base64CharFlag(cu) != 0;
 
 bool _isLikelyBase64Blob(String text, int start, int end) {
   final length = end - start;
@@ -868,14 +857,14 @@ bool _hasBase64CharacterMix(
   return false;
 }
 
-int _base64CharFlag(int cu) {
-  if (cu >= 0x41 && cu <= 0x5A) return _b64Upper;
-  if (cu >= 0x61 && cu <= 0x7A) return _b64Lower;
-  if (cu >= 0x30 && cu <= 0x39) return _b64Digit;
-  if (cu == 0x2B || cu == 0x2F) return _b64StdSym;
-  if (cu == 0x2D || cu == 0x5F) return _b64UrlSym;
-  return 0;
-}
+int _base64CharFlag(int cu) => switch (cu) {
+  >= 0x41 && <= 0x5A => _b64Upper,
+  >= 0x61 && <= 0x7A => _b64Lower,
+  >= 0x30 && <= 0x39 => _b64Digit,
+  0x2B || 0x2F => _b64StdSym,
+  0x2D || 0x5F => _b64UrlSym,
+  _ => 0,
+};
 
 bool _isSvgPathString(String text) {
   if (text.length < _minSvgPathLength || !_svgStartPattern.hasMatch(text)) {
@@ -890,21 +879,22 @@ bool _isSvgPathString(String text) {
   return hasDrawCommand;
 }
 
-bool _isSvgPathChar(int cu) =>
-    (cu >= 0x30 && cu <= 0x39) ||
-    cu == 0x20 ||
-    cu == 0x09 ||
-    cu == 0x0A ||
-    cu == 0x0D ||
-    cu == 0x2C ||
-    cu == 0x2E ||
-    cu == 0x2B ||
-    cu == 0x2D ||
-    cu == 0x4D ||
-    cu == 0x6D ||
-    cu == 0x45 ||
-    cu == 0x65 ||
-    _isSvgDrawCommand(cu);
+bool _isSvgPathChar(int cu) => switch (cu) {
+  >= 0x30 && <= 0x39 ||
+  0x20 ||
+  0x09 ||
+  0x0A ||
+  0x0D ||
+  0x2C ||
+  0x2E ||
+  0x2B ||
+  0x2D ||
+  0x4D ||
+  0x6D ||
+  0x45 ||
+  0x65 => true,
+  _ => _isSvgDrawCommand(cu),
+};
 
 bool _isSvgDrawCommand(int cu) => switch (cu) {
   0x4C || // L

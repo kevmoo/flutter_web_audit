@@ -8,15 +8,6 @@ import 'package:flutter_web_audit/flutter_web_audit.dart';
 import 'package:test/test.dart';
 import 'package:test_process/test_process.dart';
 
-bool _hasLocalChrome() {
-  try {
-    resolveChromeBinary();
-    return true;
-  } on ChromeLaunchException {
-    return false;
-  }
-}
-
 void main() {
   group('audit CLI validation and SSRF', () {
     test('exits 64 on missing URL, bad viewport, or bad timeout', () async {
@@ -159,13 +150,22 @@ void main() {
       final jsonMap = jsonDecode(
         ReportFormatter.formatAuditJson(report),
       ) as Map<String, Object?>;
-      expect(jsonMap['resolved_wrapper_url'], 'https://example.com/app/');
-      expect(jsonMap['static_audit'], isA<Map<String, Object?>>());
-      expect(jsonMap['resolved_static_audit'], isA<Map<String, Object?>>());
-      expect(jsonMap['probe_audit'], isA<Map<String, Object?>>());
+      expect(
+        jsonMap,
+        containsPair('resolved_wrapper_url', 'https://example.com/app/'),
+      );
+      expect(
+        jsonMap,
+        containsPair('static_audit', isA<Map<String, Object?>>()),
+      );
+      expect(
+        jsonMap,
+        containsPair('resolved_static_audit', isA<Map<String, Object?>>()),
+      );
+      expect(jsonMap, containsPair('probe_audit', isA<Map<String, Object?>>()));
       final summary = jsonMap['summary']! as Map<String, Object?>;
-      expect(summary['warn'], 1);
-      expect(summary['info'], 2);
+      expect(summary, containsPair('warn', 1));
+      expect(summary, containsPair('info', 2));
 
       final md = ReportFormatter.formatAuditMarkdown(report);
       expect(md, contains('# Flutter Web Full Audit'));
@@ -281,6 +281,8 @@ void main() {
 
   group(
     'audit CLI live wrapper follow-through',
+    timeout: const Timeout(Duration(seconds: 60)),
+    skip: _hasLocalChrome() ? false : 'No local Chrome binary installed',
     () {
       late HttpServer server;
 
@@ -320,18 +322,34 @@ void main() {
 
           final parsed = jsonDecode(out) as Map<String, Object?>;
           final staticAudit = parsed['static_audit']! as Map<String, Object?>;
-          expect(staticAudit['needs_tier1_wrapper_resolution'], isTrue);
-          expect(parsed['resolved_wrapper_url'], '${baseUrl}app/');
-          expect(parsed['resolved_static_audit'], isA<Map<String, Object?>>());
+          expect(
+            staticAudit,
+            containsPair('needs_tier1_wrapper_resolution', isTrue),
+          );
+          expect(
+            parsed,
+            containsPair('resolved_wrapper_url', '${baseUrl}app/'),
+          );
+          expect(
+            parsed,
+            containsPair('resolved_static_audit', isA<Map<String, Object?>>()),
+          );
           final probeAudit = parsed['probe_audit']! as Map<String, Object?>;
-          expect(probeAudit['followed_iframe'], isTrue);
-          expect(probeAudit['flutter_ready'], isTrue);
+          expect(probeAudit, containsPair('followed_iframe', isTrue));
+          expect(probeAudit, containsPair('flutter_ready', isTrue));
         },
       );
     },
-    timeout: const Timeout(Duration(seconds: 60)),
-    skip: _hasLocalChrome() ? false : 'No local Chrome binary installed',
   );
+}
+
+bool _hasLocalChrome() {
+  try {
+    resolveChromeBinary();
+    return true;
+  } on ChromeLaunchException {
+    return false;
+  }
 }
 
 void _handleMockWrapperRequest(HttpRequest req) {

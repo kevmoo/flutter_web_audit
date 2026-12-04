@@ -595,9 +595,9 @@ final class ChromeCdpSession {
     Map<String, Object?> headers,
     String lowerName,
   ) {
-    for (final entry in headers.entries) {
-      if (entry.key.toLowerCase() == lowerName) {
-        return entry.value?.toString();
+    for (final MapEntry(:key, :value) in headers.entries) {
+      if (key.toLowerCase() == lowerName) {
+        return value?.toString();
       }
     }
     return null;
@@ -895,10 +895,8 @@ final class ChromeCdpSession {
     final baseParams = <String, Object?>{
       'key': key,
       'code': ?code,
-      if (windowsVirtualKeyCode != null) ...<String, Object?>{
-        'windowsVirtualKeyCode': windowsVirtualKeyCode,
-        'nativeVirtualKeyCode': windowsVirtualKeyCode,
-      },
+      'windowsVirtualKeyCode': ?windowsVirtualKeyCode,
+      'nativeVirtualKeyCode': ?windowsVirtualKeyCode,
       if (modifiers != 0) 'modifiers': modifiers,
     };
     if (type != null) {
@@ -962,9 +960,7 @@ final class ChromeCdpSession {
     final out = <String, num>{};
     if (metrics == null) return out;
     for (final raw in metrics.cast<Map<String, Object?>>()) {
-      final name = raw['name'];
-      final value = raw['value'];
-      if (name is String && value is num) {
+      if (raw case {'name': final String name, 'value': final num value}) {
         out[name] = value;
       }
     }
@@ -1090,7 +1086,7 @@ final class ChromeCdpSession {
     );
     if (exitedOnTerm) return;
 
-    process.kill(ProcessSignal.sigkill);
+    process.kill(.sigkill);
     await process.exitCode;
   }
 

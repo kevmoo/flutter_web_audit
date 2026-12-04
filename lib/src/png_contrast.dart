@@ -88,19 +88,15 @@ _DecodedPng? _decodePng(Uint8List bytes) {
   if (parsed == null) return null;
   final raw = _safeZlibDecode(parsed.idat);
   if (raw == null) return null;
+  final _PngHeader(:width, :height, :bpp) = parsed.header;
   final pixels = _unfilterPngScanlines(
     raw,
-    width: parsed.header.width,
-    height: parsed.header.height,
-    bpp: parsed.header.bpp,
+    width: width,
+    height: height,
+    bpp: bpp,
   );
   if (pixels == null) return null;
-  return _DecodedPng(
-    width: parsed.header.width,
-    height: parsed.header.height,
-    bpp: parsed.header.bpp,
-    pixels: pixels,
-  );
+  return _DecodedPng(width: width, height: height, bpp: bpp, pixels: pixels);
 }
 
 ({_PngHeader header, Uint8List idat})? _extractPngChunks(Uint8List bytes) {
@@ -116,13 +112,14 @@ _DecodedPng? _decodePng(Uint8List bytes) {
     if (dataEnd + 4 > bytes.length) return null;
 
     final type = String.fromCharCodes(bytes.sublist(offset + 4, dataStart));
-    if (type == 'IHDR') {
-      header = _parsePngIhdr(bytes, dataStart, length);
-      if (header == null) return null;
-    } else if (type == 'IDAT') {
-      idat.add(bytes.sublist(dataStart, dataEnd));
-    } else if (type == 'IEND') {
-      break;
+    switch (type) {
+      case 'IHDR':
+        header = _parsePngIhdr(bytes, dataStart, length);
+        if (header == null) return null;
+      case 'IDAT':
+        idat.add(bytes.sublist(dataStart, dataEnd));
+      case 'IEND':
+        return header == null ? null : (header: header, idat: idat.takeBytes());
     }
     offset = dataEnd + 4;
   }

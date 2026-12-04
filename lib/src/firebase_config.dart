@@ -130,17 +130,16 @@ final class FirebaseConfig {
         config['hosting'] ??
         (config['hosting'] = <String, Object?>{'public': 'build/web'});
 
-    if (hostingObj is Map<String, Object?>) {
-      _configureHostingSection(hostingObj, addPredeploy, wasm: wasm);
-      return;
+    switch (hostingObj) {
+      case final Map<String, Object?> hosting:
+        _configureHostingSection(hosting, addPredeploy, wasm: wasm);
+      case final List<Object?> hostingList:
+        for (final item in hostingList.whereType<Map<String, Object?>>()) {
+          _configureHostingSection(item, addPredeploy, wasm: wasm);
+        }
+      default:
+        throw FormatException('Unexpected type for "hosting" in $filePath.');
     }
-    if (hostingObj is List<Object?>) {
-      for (final item in hostingObj.whereType<Map<String, Object?>>()) {
-        _configureHostingSection(item, addPredeploy, wasm: wasm);
-      }
-      return;
-    }
-    throw FormatException('Unexpected type for "hosting" in $filePath.');
   }
 
   static void _configureHostingSection(
@@ -179,16 +178,14 @@ final class FirebaseConfig {
     if (rewrites is! List<Object?>) return;
 
     for (final item in rewrites.whereType<Map<String, Object?>>()) {
-      final source = item['source'];
-      final destination = item['destination'];
-      final isCatchAll =
-          source == '**' ||
-          source == '**/*' ||
-          source == '!/@(assets|canvaskit|icons|main.dart.*)/**' ||
-          source == '!/@(assets|canvaskit)/**';
-      final isIndexDest =
-          destination == '/index.html' || destination == 'index.html';
-      if (isCatchAll && isIndexDest) {
+      if (item case {
+        'source':
+            '**' ||
+            '**/*' ||
+            '!/@(assets|canvaskit|icons|main.dart.*)/**' ||
+            '!/@(assets|canvaskit)/**',
+        'destination': '/index.html' || 'index.html',
+      }) {
         item['source'] = guardedSpaRewriteSource;
       }
     }
@@ -201,15 +198,19 @@ final class FirebaseConfig {
     final targetCommand = wasm
         ? 'flutter build web --wasm --web-content-hash'
         : 'flutter build web --web-content-hash';
-    final predeploy = hosting['predeploy'];
-
-    if (predeploy == null) {
-      hosting['predeploy'] = <String>[targetCommand];
-      print('Added "$targetCommand" to hosting.predeploy.');
-    } else if (predeploy is String) {
-      _configureStringPredeploy(hosting, predeploy, targetCommand, wasm: wasm);
-    } else if (predeploy is List<Object?>) {
-      _configureListPredeploy(predeploy, targetCommand, wasm: wasm);
+    switch (hosting['predeploy']) {
+      case null:
+        hosting['predeploy'] = <String>[targetCommand];
+        print('Added "$targetCommand" to hosting.predeploy.');
+      case final String predeploy:
+        _configureStringPredeploy(
+          hosting,
+          predeploy,
+          targetCommand,
+          wasm: wasm,
+        );
+      case final List<Object?> predeploy:
+        _configureListPredeploy(predeploy, targetCommand, wasm: wasm);
     }
   }
 
