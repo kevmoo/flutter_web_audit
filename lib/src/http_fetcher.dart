@@ -398,8 +398,11 @@ class HttpFetcher {
     required Uri uri,
     required Map<String, String> headers,
     required DateTime deadline,
-  }) async {
-    try {
+  }) => _runGuarded(
+    uri,
+    timeoutLabel: 'Request',
+    ioErrorLabel: 'Network error',
+    action: () async {
       final request = await _client
           .openUrl(method, uri)
           .timeout(_remainingTime(deadline, uri));
@@ -407,16 +410,27 @@ class HttpFetcher {
       for (final entry in headers.entries) {
         request.headers.set(entry.key, entry.value);
       }
-      return await request.close().timeout(_remainingTime(deadline, uri));
+      return request.close().timeout(_remainingTime(deadline, uri));
+    },
+  );
+
+  Future<T> _runGuarded<T>(
+    Uri uri, {
+    required String timeoutLabel,
+    required String ioErrorLabel,
+    required Future<T> Function() action,
+  }) async {
+    try {
+      return await action();
     } on SsrfBlockedException {
       rethrow;
     } on TimeoutException {
       throw HttpFetchException(
         uri,
-        'Request timed out after ${timeout.inSeconds}s.',
+        '$timeoutLabel timed out after ${timeout.inSeconds}s.',
       );
     } on IOException catch (e) {
-      throw HttpFetchException(uri, 'Network error: $e');
+      throw HttpFetchException(uri, '$ioErrorLabel: $e');
     }
   }
 
@@ -485,18 +499,12 @@ class HttpFetcher {
     HttpClientResponse response,
     DateTime deadline,
     Uri uri,
-  ) async {
-    try {
-      await response.drain<void>().timeout(_remainingTime(deadline, uri));
-    } on TimeoutException {
-      throw HttpFetchException(
-        uri,
-        'Response timed out after ${timeout.inSeconds}s.',
-      );
-    } on IOException catch (e) {
-      throw HttpFetchException(uri, 'Stream drain failed: $e');
-    }
-  }
+  ) => _runGuarded(
+    uri,
+    timeoutLabel: 'Response',
+    ioErrorLabel: 'Stream drain failed',
+    action: () => response.drain<void>().timeout(_remainingTime(deadline, uri)),
+  );
 
   Future<Uint8List> _readCappedBytes(
     HttpClientResponse response,
@@ -579,18 +587,12 @@ class HttpFetcher {
     StreamIterator<List<int>> iter,
     DateTime deadline,
     Uri uri,
-  ) async {
-    try {
-      return await iter.moveNext().timeout(_remainingTime(deadline, uri));
-    } on TimeoutException {
-      throw HttpFetchException(
-        uri,
-        'Response stream timed out after ${timeout.inSeconds}s.',
-      );
-    } on IOException catch (e) {
-      throw HttpFetchException(uri, 'Stream read failed: $e');
-    }
-  }
+  ) => _runGuarded(
+    uri,
+    timeoutLabel: 'Response stream',
+    ioErrorLabel: 'Stream read failed',
+    action: () => iter.moveNext().timeout(_remainingTime(deadline, uri)),
+  );
 
   Uint8List _decodeBody(Uint8List wireBytes, String? encoding, Uri uri) {
     if (encoding == null || !_isGzipEncoding(encoding)) {

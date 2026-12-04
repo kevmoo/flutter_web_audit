@@ -387,11 +387,9 @@ class StaticAuditReport {
   final List<SourceMapProbe> sourceMaps;
   final List<AuditFinding> findings;
 
-  bool get hasFailures =>
-      findings.any((AuditFinding f) => f.severity == FindingSeverity.fail);
+  bool get hasFailures => hasFindingSeverity(findings, FindingSeverity.fail);
 
-  bool get hasWarnings =>
-      findings.any((AuditFinding f) => f.severity == FindingSeverity.warn);
+  bool get hasWarnings => hasFindingSeverity(findings, FindingSeverity.warn);
 
   Map<String, Object?> toJson() => <String, Object?>{
     'url': url,
@@ -411,31 +409,39 @@ class StaticAuditReport {
     if (sourceMaps.isNotEmpty)
       'source_maps': sourceMaps.map((SourceMapProbe s) => s.toJson()).toList(),
     'findings': findings.map((AuditFinding f) => f.toJson()).toList(),
-    'summary': _buildSummary(),
+    'summary': buildFindingsSummary(findings),
   };
-
-  Map<String, int> _buildSummary() {
-    final app = _countActionableByOwner(FindingOwner.app);
-    final platform = _countActionableByOwner(FindingOwner.platform);
-    return <String, int>{
-      'total_findings': findings.length,
-      'actionable_findings': app + platform,
-      'fail': _countSeverity(FindingSeverity.fail),
-      'warn': _countSeverity(FindingSeverity.warn),
-      'info': _countSeverity(FindingSeverity.info),
-      'ok': _countSeverity(FindingSeverity.ok),
-      'app_findings': app,
-      'platform_findings': platform,
-    };
-  }
-
-  int _countSeverity(FindingSeverity severity) =>
-      findings.where((AuditFinding f) => f.severity == severity).length;
-
-  int _countActionableByOwner(FindingOwner owner) => findings
-      .where(
-        (AuditFinding f) =>
-            f.owner == owner && f.severity != FindingSeverity.ok,
-      )
-      .length;
 }
+
+/// Returns `true` if any entry in [findings] has [severity].
+bool hasFindingSeverity(
+  List<AuditFinding> findings,
+  FindingSeverity severity,
+) => findings.any((AuditFinding f) => f.severity == severity);
+
+/// Builds the standard JSON `summary` map for [findings].
+Map<String, int> buildFindingsSummary(List<AuditFinding> findings) {
+  final app = _countActionableByOwner(findings, FindingOwner.app);
+  final platform = _countActionableByOwner(findings, FindingOwner.platform);
+  return <String, int>{
+    'total_findings': findings.length,
+    'actionable_findings': app + platform,
+    'fail': _countSeverity(findings, FindingSeverity.fail),
+    'warn': _countSeverity(findings, FindingSeverity.warn),
+    'info': _countSeverity(findings, FindingSeverity.info),
+    'ok': _countSeverity(findings, FindingSeverity.ok),
+    'app_findings': app,
+    'platform_findings': platform,
+  };
+}
+
+int _countSeverity(List<AuditFinding> findings, FindingSeverity severity) =>
+    findings.where((AuditFinding f) => f.severity == severity).length;
+
+int _countActionableByOwner(List<AuditFinding> findings, FindingOwner owner) =>
+    findings
+        .where(
+          (AuditFinding f) =>
+              f.owner == owner && f.severity != FindingSeverity.ok,
+        )
+        .length;

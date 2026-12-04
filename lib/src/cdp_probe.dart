@@ -258,10 +258,10 @@ class CdpProbe {
     );
   }
 
-  Future<_ColdPassResult> _runColdPass({
+  Future<T> _withConfiguredSession<T>({
     required Uri targetUrl,
     required Directory? userDataDir,
-    required bool allowFollowIframe,
+    required Future<T> Function(ChromeCdpSession session) body,
   }) async {
     final session = await ChromeCdpSession.launch(
       options: _buildLaunchOptions(targetUrl, userDataDir: userDataDir),
@@ -274,87 +274,99 @@ class CdpProbe {
       }
       await session.addScriptToEvaluateOnNewDocument(coldBootMonitorScript);
       await session.navigate(targetUrl);
-      final readiness = await _waitForReadiness(session, options.timeout);
-      _rethrowIfTopLevelBlocked(session);
-
-      final effectiveUri = _resolveNavigatedUri(readiness.href, targetUrl);
-      if (effectiveUri != targetUrl) {
-        await _validateTargetUri(effectiveUri);
-      }
-
-      final iframes = _extractCandidateIframes(readiness.iframes, effectiveUri);
-      final detectedIframe = iframes.isNotEmpty ? iframes.first : null;
-      final followUri = _pickFollowableIframe(
-        allowFollowIframe: allowFollowIframe,
-        allowCrossOriginIframe: options.allowCrossOriginIframe,
-        hasFlutterView: readiness.hasFlutterView,
-        flutterReady: readiness.ready,
-        targetUrl: effectiveUri,
-        detectedIframeUrl: detectedIframe,
-      );
-      if (followUri != null) {
-        return _ColdPassResult.redirect(
-          followIframeUri: followUri,
-          detectedIframeUrls: iframes,
-        );
-      }
-
-      final rawFp = await _evalMap(session, runtimeFingerprintScript);
-      _rethrowIfTopLevelBlocked(session);
-      final loadedUrls = session.requests
-          .map((CdpNetworkRecord r) => r.url)
-          .toList();
-      final runtime = RuntimeFingerprint.fromRawMap(
-        rawFp,
-        loadedUrls: loadedUrls,
-      );
-      final perfMetrics = await _safePerformanceMetrics(session);
-      final coldBoot = _buildColdBootMetrics(
-        session: session,
-        rawFp: rawFp,
-        perfMetrics: perfMetrics,
-        skwasmLinearHeapBytes: runtime.skwasmLinearHeapBytes,
-      );
-      final a11y = await _runA11yAudit(session);
-      final href = _asNonEmptyString(rawFp['href']) ?? effectiveUri.toString();
-      final landingServer = _extractLandingServerHeader(
-        session.requests,
-        effectiveUri,
-      );
-
-      return _ColdPassResult(
-        finalUrl: href,
-        landingServerHeader: landingServer,
-        flutterReady: readiness.ready,
-        detectedIframeUrl: readiness.hasFlutterView ? null : detectedIframe,
-        detectedIframeUrls: readiness.hasFlutterView
-            ? const <String>[]
-            : iframes,
-        runtime: runtime,
-        coldBoot: coldBoot,
-        a11y: a11y,
-      );
+      return await body(session);
     } finally {
       await session.close();
     }
+  }
+
+  Future<_ColdPassResult> _runColdPass({
+    required Uri targetUrl,
+    required Directory? userDataDir,
+    required bool allowFollowIframe,
+  }) => _withConfiguredSession(
+    targetUrl: targetUrl,
+    userDataDir: userDataDir,
+    body: (ChromeCdpSession session) => _collectColdPass(
+      session,
+      targetUrl: targetUrl,
+      allowFollowIframe: allowFollowIframe,
+    ),
+  );
+
+  Future<_ColdPassResult> _collectColdPass(
+    ChromeCdpSession session, {
+    required Uri targetUrl,
+    required bool allowFollowIframe,
+  }) async {
+    final readiness = await _waitForReadiness(session, options.timeout);
+    _rethrowIfTopLevelBlocked(session);
+
+    final effectiveUri = _resolveNavigatedUri(readiness.href, targetUrl);
+    if (effectiveUri != targetUrl) {
+      await _validateTargetUri(effectiveUri);
+    }
+
+    final iframes = _extractCandidateIframes(readiness.iframes, effectiveUri);
+    final detectedIframe = iframes.isNotEmpty ? iframes.first : null;
+    final followUri = _pickFollowableIframe(
+      allowFollowIframe: allowFollowIframe,
+      allowCrossOriginIframe: options.allowCrossOriginIframe,
+      hasFlutterView: readiness.hasFlutterView,
+      flutterReady: readiness.ready,
+      targetUrl: effectiveUri,
+      detectedIframeUrl: detectedIframe,
+    );
+    if (followUri != null) {
+      return _ColdPassResult.redirect(
+        followIframeUri: followUri,
+        detectedIframeUrls: iframes,
+      );
+    }
+
+    final rawFp = await _evalMap(session, runtimeFingerprintScript);
+    _rethrowIfTopLevelBlocked(session);
+    final loadedUrls = session.requests
+        .map((CdpNetworkRecord r) => r.url)
+        .toList();
+    final runtime = RuntimeFingerprint.fromRawMap(
+      rawFp,
+      loadedUrls: loadedUrls,
+    );
+    final perfMetrics = await _safePerformanceMetrics(session);
+    final coldBoot = _buildColdBootMetrics(
+      session: session,
+      rawFp: rawFp,
+      perfMetrics: perfMetrics,
+      skwasmLinearHeapBytes: runtime.skwasmLinearHeapBytes,
+    );
+    final a11y = await _runA11yAudit(session);
+    final href = _asNonEmptyString(rawFp['href']) ?? effectiveUri.toString();
+    final landingServer = _extractLandingServerHeader(
+      session.requests,
+      effectiveUri,
+    );
+
+    return _ColdPassResult(
+      finalUrl: href,
+      landingServerHeader: landingServer,
+      flutterReady: readiness.ready,
+      detectedIframeUrl: readiness.hasFlutterView ? null : detectedIframe,
+      detectedIframeUrls: readiness.hasFlutterView ? const <String>[] : iframes,
+      runtime: runtime,
+      coldBoot: coldBoot,
+      a11y: a11y,
+    );
   }
 
   Future<WarmReloadMetrics> _runWarmPass({
     required Uri targetUrl,
     required Directory userDataDir,
     required int coldWireBytes,
-  }) async {
-    final session = await ChromeCdpSession.launch(
-      options: _buildLaunchOptions(targetUrl, userDataDir: userDataDir),
-    );
-    try {
-      if (_shouldInterceptRequests) {
-        await session.enableRequestInterception(
-          validateUri: _validateTargetUri,
-        );
-      }
-      await session.addScriptToEvaluateOnNewDocument(coldBootMonitorScript);
-      await session.navigate(targetUrl);
+  }) => _withConfiguredSession(
+    targetUrl: targetUrl,
+    userDataDir: userDataDir,
+    body: (ChromeCdpSession session) async {
       await _waitForReadiness(session, options.timeout);
       _rethrowIfTopLevelBlocked(session);
       final rawFp = await _evalMap(session, runtimeFingerprintScript);
@@ -364,10 +376,8 @@ class CdpProbe {
         rawFp: rawFp,
         targetUri: targetUrl,
       );
-    } finally {
-      await session.close();
-    }
-  }
+    },
+  );
 
   Future<_ReadinessSnapshot> _waitForReadiness(
     ChromeCdpSession session,
