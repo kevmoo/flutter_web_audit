@@ -10,7 +10,7 @@ import 'wasm_inspector.dart';
 import 'wrapper_detector.dart';
 
 /// Tier 0 pure-HTTP static auditor for deployed Flutter web applications.
-class StaticAuditor {
+final class StaticAuditor {
   StaticAuditor({
     this.requireWasm = true,
     this.strictContentHash = false,
@@ -43,7 +43,8 @@ class StaticAuditor {
     caseSensitive: false,
   );
   static final RegExp _htmlLangAttr = RegExp(
-    r'''(?:^|\s)lang\s*=\s*(?:["'][A-Za-z]{2,}[^"']*["']|[A-Za-z]{2,}(?=[\s/>]))''',
+    r'''(?:^|\s)lang\s*=\s*'''
+    r'''(?:["'][A-Za-z]{2,}[^"']*["']|[A-Za-z]{2,}(?=[\s/>]))''',
     caseSensitive: false,
   );
   static final RegExp _viewportMetaTag = RegExp(
@@ -55,7 +56,12 @@ class StaticAuditor {
     caseSensitive: false,
   );
   static final RegExp _gstaticPreconnect = RegExp(
-    r'''<link\b[^>]*\brel\s*=\s*(?:["'][^"']*(?:preconnect|dns-prefetch)[^"']*["']|(?:preconnect|dns-prefetch)\b)[^>]*gstatic\.com|<link\b[^>]*gstatic\.com[^>]*\brel\s*=\s*(?:["'][^"']*(?:preconnect|dns-prefetch)|(?:preconnect|dns-prefetch)\b)''',
+    r'<link\b[^>]*\brel\s*=\s*'
+    r'''(?:["'][^"']*(?:preconnect|dns-prefetch)[^"']*["']|'''
+    r'(?:preconnect|dns-prefetch)\b)[^>]*gstatic\.com|'
+    r'<link\b[^>]*gstatic\.com[^>]*\brel\s*=\s*'
+    r'''(?:["'][^"']*(?:preconnect|dns-prefetch)|'''
+    r'(?:preconnect|dns-prefetch)\b)',
     caseSensitive: false,
   );
   static final RegExp _defaultFlutterDescription = RegExp(

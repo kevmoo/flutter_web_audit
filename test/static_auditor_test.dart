@@ -387,75 +387,16 @@ _flutter.buildConfig = {
       final skwasmRaw = List<int>.filled(4096, 0x57);
       final skwasmGzip = gzip.encode(skwasmRaw);
 
-      server.listen((HttpRequest req) async {
-        final path = req.uri.path;
-        final accept = (req.headers.value('accept-encoding') ?? '')
-            .toLowerCase();
-        req.response.headers
-          ..set('server', 'GitHub.com')
-          ..set('cache-control', 'max-age=600');
-        if (path == '/' || path == '/index.html') {
-          req.response.headers.set('content-type', 'text/html; charset=utf-8');
-          req.response.write(
-            '<!DOCTYPE html><html><head> '
-            '<meta name="description" content="A new Flutter project."> '
-            '</head><body> '
-            '<script src="flutter_bootstrap.js" async></script></body></html>',
-          );
-        } else if (path == '/flutter_bootstrap.js') {
-          req.response.headers.set('content-type', 'text/javascript');
-          req.response.write(bootstrap);
-        } else if (path == '/main.dart.wasm') {
-          _writeGzipOnly(req, wasmBytes, 'application/wasm', accept);
-        } else if (path == '/main.dart.mjs') {
-          _writeGzipOnly(
-            req,
-            utf8.encode('export const ok = 1; // ${'x' * 2048}'),
-            'text/javascript',
-            accept,
-          );
-        } else if (path == '/canvaskit/skwasm.wasm') {
-          req.response.headers.set('content-type', 'application/wasm');
-          if (req.method == 'HEAD') {
-            req.response.headers.contentLength = skwasmRaw.length;
-          } else if (accept.contains('gzip')) {
-            req.response.headers.set('content-encoding', 'gzip');
-            req.response.add(skwasmGzip);
-          } else {
-            req.response.add(skwasmRaw);
-          }
-        } else if (path == '/assets/FontManifest.json') {
-          req.response.headers.set('content-type', 'application/json');
-          req.response.write(
-            jsonEncode(<Map<String, Object>>[
-              <String, Object>{
-                'family': 'Demo',
-                'fonts': <Map<String, String>>[
-                  <String, String>{'asset': 'fonts/demo.ttf'},
-                ],
-              },
-            ]),
-          );
-        } else if (path == '/assets/fonts/demo.ttf') {
-          _writeGzipOnly(req, fontRaw, 'font/ttf', accept);
-        } else if (path == '/main.dart.wasm.map' || path == '/flutter.js.map') {
-          final body = utf8.encode(
-            path == '/main.dart.wasm.map'
-                ? '{"version":3,"sources":["file:///Users/dev/app.dart"]}'
-                : '{"version":3,"sources":["flutter.js"]}',
-          );
-          req.response.headers.set('content-type', 'application/json');
-          if (req.method == 'HEAD') {
-            req.response.headers.contentLength = body.length;
-          } else {
-            req.response.add(body);
-          }
-        } else {
-          req.response.headers.removeAll('cache-control');
-          req.response.statusCode = 404;
-        }
-        await req.response.close();
-      });
+      server.listen(
+        (HttpRequest req) => _handleGitHubPagesGzipRequest(
+          req,
+          bootstrap: bootstrap,
+          wasmBytes: wasmBytes,
+          fontRaw: fontRaw,
+          skwasmRaw: skwasmRaw,
+          skwasmGzip: skwasmGzip,
+        ),
+      );
 
       final auditor = StaticAuditor(allowPrivateIps: true);
       addTearDown(auditor.close);
@@ -654,6 +595,82 @@ _flutter.buildConfig = {
   });
 }
 
+Future<void> _handleGitHubPagesGzipRequest(
+  HttpRequest req, {
+  required String bootstrap,
+  required Uint8List wasmBytes,
+  required List<int> fontRaw,
+  required List<int> skwasmRaw,
+  required List<int> skwasmGzip,
+}) async {
+  final path = req.uri.path;
+  final accept = (req.headers.value('accept-encoding') ?? '').toLowerCase();
+  req.response.headers
+    ..set('server', 'GitHub.com')
+    ..set('cache-control', 'max-age=600');
+  if (path == '/' || path == '/index.html') {
+    req.response.headers.set('content-type', 'text/html; charset=utf-8');
+    req.response.write(
+      '<!DOCTYPE html><html><head> '
+      '<meta name="description" content="A new Flutter project."> '
+      '</head><body> '
+      '<script src="flutter_bootstrap.js" async></script></body></html>',
+    );
+  } else if (path == '/flutter_bootstrap.js') {
+    req.response.headers.set('content-type', 'text/javascript');
+    req.response.write(bootstrap);
+  } else if (path == '/main.dart.wasm') {
+    _writeGzipOnly(req, wasmBytes, 'application/wasm', accept);
+  } else if (path == '/main.dart.mjs') {
+    _writeGzipOnly(
+      req,
+      utf8.encode('export const ok = 1; // ${'x' * 2048}'),
+      'text/javascript',
+      accept,
+    );
+  } else if (path == '/canvaskit/skwasm.wasm') {
+    req.response.headers.set('content-type', 'application/wasm');
+    if (req.method == 'HEAD') {
+      req.response.headers.contentLength = skwasmRaw.length;
+    } else if (accept.contains('gzip')) {
+      req.response.headers.set('content-encoding', 'gzip');
+      req.response.add(skwasmGzip);
+    } else {
+      req.response.add(skwasmRaw);
+    }
+  } else if (path == '/assets/FontManifest.json') {
+    req.response.headers.set('content-type', 'application/json');
+    req.response.write(
+      jsonEncode(<Map<String, Object>>[
+        <String, Object>{
+          'family': 'Demo',
+          'fonts': <Map<String, String>>[
+            <String, String>{'asset': 'fonts/demo.ttf'},
+          ],
+        },
+      ]),
+    );
+  } else if (path == '/assets/fonts/demo.ttf') {
+    _writeGzipOnly(req, fontRaw, 'font/ttf', accept);
+  } else if (path == '/main.dart.wasm.map' || path == '/flutter.js.map') {
+    final body = utf8.encode(
+      path == '/main.dart.wasm.map'
+          ? '{"version":3,"sources":["file:///Users/dev/app.dart"]}'
+          : '{"version":3,"sources":["flutter.js"]}',
+    );
+    req.response.headers.set('content-type', 'application/json');
+    if (req.method == 'HEAD') {
+      req.response.headers.contentLength = body.length;
+    } else {
+      req.response.add(body);
+    }
+  } else {
+    req.response.headers.removeAll('cache-control');
+    req.response.statusCode = 404;
+  }
+  await req.response.close();
+}
+
 void _writeGzipOnly(
   HttpRequest req,
   List<int> rawBytes,
@@ -667,6 +684,148 @@ void _writeGzipOnly(
   } else {
     req.response.add(rawBytes);
   }
+}
+
+final class const _FixtureServerConfig({
+  required final Uint8List wasmBytes,
+  required final String bootstrapJs,
+  required final String fontManifestJson,
+  required final String wasmPath,
+  required final String mjsPath,
+  required final String jsPath,
+  required final String fontManifestPath,
+  required final String assetManifestPath,
+  required final String cacheHeader,
+  required final bool coopCoep,
+  required final bool exposeSourceMap,
+  required final bool brotliOnly,
+  required final bool serveEngineRuntimes,
+  required final bool htmlFallbackFonts,
+});
+
+Future<void> _handleFixtureRequest(
+  _FixtureServerConfig config,
+  HttpRequest req,
+) async {
+  final path = req.uri.path;
+  if (path == '/' || path == '/index.html') {
+    if (req.headers.value('if-none-match') == '"idx-v1"') {
+      req.response.statusCode = 304;
+      await req.response.close();
+      return;
+    }
+    _writeFixtureIndex(req, coopCoep: config.coopCoep);
+  } else if (path == '/flutter_bootstrap.js') {
+    req.response.headers
+      ..set('content-type', 'text/javascript')
+      ..set('cache-control', 'max-age=0, must-revalidate');
+    req.response.write(config.bootstrapJs);
+  } else if (path == config.wasmPath) {
+    _writeCompressed(
+      req,
+      config.wasmBytes,
+      'application/wasm',
+      config.cacheHeader,
+      brotliOnly: config.brotliOnly,
+    );
+  } else if (path == config.mjsPath || path == config.jsPath) {
+    _writeCompressed(
+      req,
+      utf8.encode('export const ok = 1; // ${'x' * 2048}'),
+      'text/javascript',
+      config.cacheHeader,
+      brotliOnly: config.brotliOnly,
+    );
+  } else if (!_tryWriteFixtureSecondary(config, req, path)) {
+    req.response
+      ..statusCode = 404
+      ..headers.set('cache-control', 'no-cache');
+  }
+  await req.response.close();
+}
+
+void _writeFixtureIndex(HttpRequest req, {required bool coopCoep}) {
+  req.response.headers
+    ..set('content-type', 'text/html; charset=utf-8')
+    ..set('cache-control', 'max-age=0, must-revalidate')
+    ..set('etag', '"idx-v1"');
+  if (coopCoep) {
+    req.response.headers
+      ..set('cross-origin-opener-policy', 'same-origin')
+      ..set('cross-origin-embedder-policy', 'credentialless');
+  }
+  req.response.write(
+    '<!DOCTYPE html><html><body> '
+    '<script src="flutter_bootstrap.js" async></script></body></html>',
+  );
+}
+
+bool _tryWriteFixtureSecondary(
+  _FixtureServerConfig config,
+  HttpRequest req,
+  String path,
+) {
+  if (config.serveEngineRuntimes && path == '/canvaskit/skwasm.wasm') {
+    final accept = (req.headers.value('accept-encoding') ?? '').toLowerCase();
+    req.response.headers.set('content-type', 'application/wasm');
+    if (req.method == 'HEAD') {
+      req.response.headers.contentLength = accept.contains('gzip')
+          ? 1500
+          : 4096;
+      if (accept.contains('gzip')) {
+        req.response.headers.set('content-encoding', 'gzip');
+      }
+    } else {
+      req.response.headers.set('content-encoding', 'br');
+      req.response.add(Uint8List(1024));
+    }
+    return true;
+  }
+  if (config.serveEngineRuntimes && path == '/canvaskit/canvaskit.wasm') {
+    req.response.headers.set('content-type', 'application/wasm');
+    if (req.method == 'HEAD') {
+      req.response.headers.contentLength = 8192;
+    } else {
+      req.response.add(Uint8List(8192));
+    }
+    return true;
+  }
+  if (path == config.assetManifestPath || path == config.fontManifestPath) {
+    req.response.headers
+      ..set('content-type', 'application/json')
+      ..set('cache-control', config.cacheHeader);
+    req.response.write(
+      path == config.assetManifestPath
+          ? '{"assets":[]}'
+          : config.fontManifestJson,
+    );
+    return true;
+  }
+  if (path.startsWith('/assets/fonts/font_')) {
+    if (config.htmlFallbackFonts) {
+      req.response.headers.set('content-type', 'text/html; charset=utf-8');
+      req.response.write('<html>SPA fallback</html>');
+    } else {
+      req.response.headers
+        ..set('content-type', 'font/ttf')
+        ..set('cache-control', config.cacheHeader);
+      req.response.add(Uint8List(2048));
+    }
+    return true;
+  }
+  if (config.exposeSourceMap && path.endsWith('.wasm.map')) {
+    final mapBody = utf8.encode(
+      '{"version":3,"sources":["file:///Users/dev/app/lib/main.dart"]}',
+    );
+    req.response.headers.set('content-type', 'application/json');
+    if (req.method == 'HEAD') {
+      req.response.headers.contentLength = 8192;
+    } else {
+      req.response.add(mapBody);
+    }
+    return true;
+  }
+  return false;
 }
 
 Future<HttpServer> _startFixtureServer({
@@ -689,121 +848,31 @@ Future<HttpServer> _startFixtureServer({
         ],
       },
   ];
-  final fontManifestJson = jsonEncode(fontEntries);
-  final wasmPath = hashed ? '/main.dart.5f77f974.wasm' : '/main.dart.wasm';
-  final mjsPath = hashed ? '/main.dart.db41cfdb.mjs' : '/main.dart.mjs';
-  final jsPath = hashed ? '/main.dart.785ea741.js' : '/main.dart.js';
-  final fontManifestPath = hashed
-      ? '/assets/FontManifest.e5f60718.json'
-      : '/assets/FontManifest.json';
-  final assetManifestPath = hashed
-      ? '/assets/AssetManifest.bin.10579154.json'
-      : '/assets/AssetManifest.bin.json';
-  final cacheHeader = hashed
-      ? 'public, max-age=31536000, immutable'
-      : 'max-age=0, must-revalidate';
+  final config = _FixtureServerConfig(
+    wasmBytes: wasmBytes,
+    bootstrapJs: bootstrapJs,
+    fontManifestJson: jsonEncode(fontEntries),
+    wasmPath: hashed ? '/main.dart.5f77f974.wasm' : '/main.dart.wasm',
+    mjsPath: hashed ? '/main.dart.db41cfdb.mjs' : '/main.dart.mjs',
+    jsPath: hashed ? '/main.dart.785ea741.js' : '/main.dart.js',
+    fontManifestPath: hashed
+        ? '/assets/FontManifest.e5f60718.json'
+        : '/assets/FontManifest.json',
+    assetManifestPath: hashed
+        ? '/assets/AssetManifest.bin.10579154.json'
+        : '/assets/AssetManifest.bin.json',
+    cacheHeader: hashed
+        ? 'public, max-age=31536000, immutable'
+        : 'max-age=0, must-revalidate',
+    coopCoep: coopCoep,
+    exposeSourceMap: exposeSourceMap,
+    brotliOnly: brotliOnly,
+    serveEngineRuntimes: serveEngineRuntimes,
+    htmlFallbackFonts: htmlFallbackFonts,
+  );
 
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-  server.listen((HttpRequest req) async {
-    final path = req.uri.path;
-    if (path == '/' || path == '/index.html') {
-      if (req.headers.value('if-none-match') == '"idx-v1"') {
-        req.response.statusCode = 304;
-        await req.response.close();
-        return;
-      }
-      req.response.headers
-        ..set('content-type', 'text/html; charset=utf-8')
-        ..set('cache-control', 'max-age=0, must-revalidate')
-        ..set('etag', '"idx-v1"');
-      if (coopCoep) {
-        req.response.headers
-          ..set('cross-origin-opener-policy', 'same-origin')
-          ..set('cross-origin-embedder-policy', 'credentialless');
-      }
-      req.response.write(
-        '<!DOCTYPE html><html><body> '
-        '<script src="flutter_bootstrap.js" async></script></body></html>',
-      );
-    } else if (path == '/flutter_bootstrap.js') {
-      req.response.headers
-        ..set('content-type', 'text/javascript')
-        ..set('cache-control', 'max-age=0, must-revalidate');
-      req.response.write(bootstrapJs);
-    } else if (path == wasmPath) {
-      _writeCompressed(
-        req,
-        wasmBytes,
-        'application/wasm',
-        cacheHeader,
-        brotliOnly: brotliOnly,
-      );
-    } else if (path == mjsPath || path == jsPath) {
-      _writeCompressed(
-        req,
-        utf8.encode('export const ok = 1; // ${'x' * 2048}'),
-        'text/javascript',
-        cacheHeader,
-        brotliOnly: brotliOnly,
-      );
-    } else if (serveEngineRuntimes && path == '/canvaskit/skwasm.wasm') {
-      final accept = (req.headers.value('accept-encoding') ?? '').toLowerCase();
-      req.response.headers.set('content-type', 'application/wasm');
-      if (req.method == 'HEAD') {
-        req.response.headers.contentLength = accept.contains('gzip')
-            ? 1500
-            : 4096;
-        if (accept.contains('gzip')) {
-          req.response.headers.set('content-encoding', 'gzip');
-        }
-      } else {
-        req.response.headers.set('content-encoding', 'br');
-        req.response.add(Uint8List(1024));
-      }
-    } else if (serveEngineRuntimes && path == '/canvaskit/canvaskit.wasm') {
-      req.response.headers.set('content-type', 'application/wasm');
-      if (req.method == 'HEAD') {
-        req.response.headers.contentLength = 8192;
-      } else {
-        req.response.add(Uint8List(8192));
-      }
-    } else if (path == assetManifestPath) {
-      req.response.headers
-        ..set('content-type', 'application/json')
-        ..set('cache-control', cacheHeader);
-      req.response.write('{"assets":[]}');
-    } else if (path == fontManifestPath) {
-      req.response.headers
-        ..set('content-type', 'application/json')
-        ..set('cache-control', cacheHeader);
-      req.response.write(fontManifestJson);
-    } else if (path.startsWith('/assets/fonts/font_')) {
-      if (htmlFallbackFonts) {
-        req.response.headers.set('content-type', 'text/html; charset=utf-8');
-        req.response.write('<html>SPA fallback</html>');
-      } else {
-        req.response.headers
-          ..set('content-type', 'font/ttf')
-          ..set('cache-control', cacheHeader);
-        req.response.add(Uint8List(2048));
-      }
-    } else if (exposeSourceMap && path.endsWith('.wasm.map')) {
-      final mapBody = utf8.encode(
-        '{"version":3,"sources":["file:///Users/dev/app/lib/main.dart"]}',
-      );
-      req.response.headers.set('content-type', 'application/json');
-      if (req.method == 'HEAD') {
-        req.response.headers.contentLength = 8192;
-      } else {
-        req.response.add(mapBody);
-      }
-    } else {
-      req.response
-        ..statusCode = 404
-        ..headers.set('cache-control', 'no-cache');
-    }
-    await req.response.close();
-  });
+  server.listen((HttpRequest req) => _handleFixtureRequest(config, req));
   return server;
 }
 

@@ -6,99 +6,61 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 
 /// Thrown when an outbound request violates SSRF host/scheme restrictions.
-class SsrfBlockedException implements Exception {
-  const SsrfBlockedException(this.uri, this.reason);
-
-  final Uri uri;
-  final String reason;
-
+final class const SsrfBlockedException(final Uri uri, final String reason)
+    implements Exception {
   @override
   String toString() => 'SSRF blocked for $uri: $reason';
 }
 
 /// Thrown when an HTTP fetch fails due to timeout, byte cap, redirect limit,
 /// or transport error.
-class HttpFetchException implements Exception {
-  const HttpFetchException(this.uri, this.message);
-
-  final Uri uri;
-  final String message;
-
+final class const HttpFetchException(final Uri uri, final String message)
+    implements Exception {
   @override
   String toString() => 'HTTP fetch failed for $uri: $message';
 }
 
 /// Decoded HTTP response with original wire metadata preserved.
-class FetchedResponse {
-  const FetchedResponse({
-    required this.requestedUri,
-    required this.finalUri,
-    required this.statusCode,
-    required this.headers,
-    required this.bodyBytes,
-    required this.wireBytes,
-    this.contentEncoding,
-    this.contentLengthHeader,
-    this.redirectCount = 0,
-  });
-
-  final Uri requestedUri;
-  final Uri finalUri;
-  final int statusCode;
-  final Map<String, String> headers;
-  final Uint8List bodyBytes;
-  final int wireBytes;
-  final String? contentEncoding;
-  final int? contentLengthHeader;
-  final int redirectCount;
-
+final class const FetchedResponse({
+  required final Uri requestedUri,
+  required final Uri finalUri,
+  required final int statusCode,
+  required final Map<String, String> headers,
+  required final Uint8List bodyBytes,
+  required final int wireBytes,
+  final String? contentEncoding,
+  final int? contentLengthHeader,
+  final int redirectCount = 0,
+}) {
   String get body => utf8.decode(bodyBytes, allowMalformed: true);
 }
 
 /// Raw wire size measured by streaming a compressed-negotiated response.
-class WireSizeMeasurement {
-  const WireSizeMeasurement({
-    required this.statusCode,
-    required this.finalUri,
-    required this.wireBytes,
-    this.contentEncoding,
-    this.contentLengthHeader,
-    this.contentType,
-  });
-
-  final int statusCode;
-  final Uri finalUri;
-  final int wireBytes;
-  final String? contentEncoding;
-  final int? contentLengthHeader;
-  final String? contentType;
-}
+final class const WireSizeMeasurement({
+  required final int statusCode,
+  required final Uri finalUri,
+  required final int wireBytes,
+  final String? contentEncoding,
+  final int? contentLengthHeader,
+  final String? contentType,
+});
 
 /// Metadata returned by a `HEAD` request.
-class HeadResponse {
-  const HeadResponse({
-    required this.statusCode,
-    required this.finalUri,
-    required this.headers,
-    this.contentLengthHeader,
-    this.contentType,
-    this.contentEncoding,
-  });
-
-  final int statusCode;
-  final Uri finalUri;
-  final Map<String, String> headers;
-  final int? contentLengthHeader;
-  final String? contentType;
-  final String? contentEncoding;
-}
+final class const HeadResponse({
+  required final int statusCode,
+  required final Uri finalUri,
+  required final Map<String, String> headers,
+  final int? contentLengthHeader,
+  final String? contentType,
+  final String? contentEncoding,
+});
 
 typedef DnsLookup = Future<List<InternetAddress>> Function(String host);
 
 /// Safe `dart:io` HTTP fetcher with SSRF guards, pinned-IP connections,
 /// manual redirect validation, total deadlines, streaming byte caps, and
 /// Brotli wire measurement.
-class HttpFetcher {
+final class HttpFetcher {
   HttpFetcher({
     this.allowPrivateIps = false,
     this.timeout = const Duration(seconds: 15),
@@ -704,11 +666,8 @@ class HttpFetcher {
   }
 }
 
-class _CappedBytesSink implements Sink<List<int>> {
-  _CappedBytesSink(this._maxBytes, this._uri);
-
-  final int _maxBytes;
-  final Uri _uri;
+final class _CappedBytesSink(final int _maxBytes, final Uri _uri)
+    implements Sink<List<int>> {
   final BytesBuilder _builder = BytesBuilder(copy: false);
   var _total = 0;
 
@@ -730,10 +689,7 @@ class _CappedBytesSink implements Sink<List<int>> {
   Uint8List takeBytes() => _builder.takeBytes();
 }
 
-class _PrefixBytesSink implements Sink<List<int>> {
-  _PrefixBytesSink(this._maxBytes);
-
-  final int _maxBytes;
+final class _PrefixBytesSink(final int _maxBytes) implements Sink<List<int>> {
   final BytesBuilder _builder = BytesBuilder(copy: false);
   var _total = 0;
 
@@ -758,12 +714,10 @@ class _PrefixBytesSink implements Sink<List<int>> {
 
 /// Adapts [HttpFetcher] to `package:http` [http.BaseClient] so `UrlChecker`
 /// inherits SSRF protection, timeouts, byte caps, and optional GET caching.
-class _FetcherHttpClient extends http.BaseClient {
-  _FetcherHttpClient(this._fetcher, {this.cache});
-
-  final HttpFetcher _fetcher;
-  final Map<Uri, FetchedResponse>? cache;
-
+final class _FetcherHttpClient(
+  final HttpFetcher _fetcher, {
+  final Map<Uri, FetchedResponse>? cache,
+}) extends http.BaseClient {
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     final method = request.method.toUpperCase();

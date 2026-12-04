@@ -1,62 +1,40 @@
 /// Classification of the landing HTML wrapper hosting a Flutter web app.
-enum WrapperKind {
+enum const WrapperKind(final String wireName) {
   standalone('standalone'),
   iframeEmbed('iframe_embed'),
   rocketLoader('rocket_loader'),
   jsHydratedSpa('js_hydrated_spa'),
-  unknown('unknown');
-
-  const WrapperKind(this.wireName);
-
-  final String wireName;
+  unknown('unknown'),
 }
 
 /// Summary of an `<iframe>` embed discovered in landing HTML.
-class IframeEmbedInfo {
-  const IframeEmbedInfo({
-    required this.src,
-    required this.isInert,
-    this.loading,
-  });
-
-  final String src;
-  final bool isInert;
-  final String? loading;
-
+final class const IframeEmbedInfo({
+  required final String src,
+  required final bool isInert,
+  final String? loading,
+}) {
   bool get isEager => loading == null || loading!.toLowerCase() == 'eager';
 
   Map<String, Object?> toJson() => <String, Object?>{
     'src': src,
     'inert': isInert,
-    if (loading != null) 'loading': loading,
+    'loading': ?loading,
     'eager': isEager,
   };
 }
 
 /// Result of inspecting landing HTML before running Flutter cache probes.
-class WrapperDetectionResult {
-  const WrapperDetectionResult({
-    required this.kind,
-    required this.needsTier1WrapperResolution,
-    required this.hasFlutterBootstrap,
-    required this.hasFlutterJs,
-    required this.hasInlineBuildConfig,
-    required this.hasRocketLoader,
-    required this.rocketLoaderRewrittenScripts,
-    required this.iframes,
-    this.spaShellHint,
-  });
-
-  final WrapperKind kind;
-  final bool needsTier1WrapperResolution;
-  final bool hasFlutterBootstrap;
-  final bool hasFlutterJs;
-  final bool hasInlineBuildConfig;
-  final bool hasRocketLoader;
-  final int rocketLoaderRewrittenScripts;
-  final List<IframeEmbedInfo> iframes;
-  final String? spaShellHint;
-
+final class const WrapperDetectionResult({
+  required final WrapperKind kind,
+  required final bool needsTier1WrapperResolution,
+  required final bool hasFlutterBootstrap,
+  required final bool hasFlutterJs,
+  required final bool hasInlineBuildConfig,
+  required final bool hasRocketLoader,
+  required final int rocketLoaderRewrittenScripts,
+  required final List<IframeEmbedInfo> iframes,
+  final String? spaShellHint,
+}) {
   bool get hasStandaloneFlutterSignals =>
       hasFlutterBootstrap || hasFlutterJs || hasInlineBuildConfig;
 
@@ -71,13 +49,13 @@ class WrapperDetectionResult {
       'rocket_loader_rewritten_scripts': rocketLoaderRewrittenScripts,
     if (iframes.isNotEmpty)
       'iframes': iframes.map((IframeEmbedInfo i) => i.toJson()).toList(),
-    if (spaShellHint != null) 'spa_shell_hint': spaShellHint,
+    'spa_shell_hint': ?spaShellHint,
   };
 }
 
 /// Detects standalone Flutter HTML vs marketing-wrapper iframes, Cloudflare
 /// Rocket Loader rewriting, and JS-hydrated SPA shells.
-class WrapperDetector {
+final class WrapperDetector {
   const WrapperDetector._();
 
   static final RegExp _bootstrapPattern = RegExp(
@@ -85,7 +63,8 @@ class WrapperDetector {
     caseSensitive: false,
   );
   static final RegExp _flutterJsPattern = RegExp(
-    r'''(?:src\s*=\s*["'][^"']*flutter\.js|main\.dart(?:\.[0-9a-f]{8,64})?\.js)''',
+    r'''(?:src\s*=\s*["'][^"']*flutter\.js|'''
+    r'main\.dart(?:\.[0-9a-f]{8,64})?\.js)',
     caseSensitive: false,
   );
   static final RegExp _buildConfigPattern = RegExp(r'_flutter\.buildConfig');
@@ -94,7 +73,8 @@ class WrapperDetector {
     caseSensitive: false,
   );
   static final RegExp _rocketLoaderTypePattern = RegExp(
-    r'''<script\b[^>]*\btype\s*=\s*["'][0-9a-f]{16,}-(?:text/javascript|module)["']''',
+    r'''<script\b[^>]*\btype\s*=\s*["'][0-9a-f]{16,}-'''
+    r'''(?:text/javascript|module)["']''',
     caseSensitive: false,
   );
   static final RegExp _iframeTagPattern = RegExp(

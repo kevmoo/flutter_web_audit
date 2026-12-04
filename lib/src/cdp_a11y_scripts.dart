@@ -401,14 +401,21 @@ const String focusReparentTracerScript = r'''
     const id = el.id ? '#' + el.id : '';
     const role = el.getAttribute ? (el.getAttribute('role') || '') : '';
     const label = el.getAttribute ? (el.getAttribute('aria-label') || '') : '';
-    return [tag + id, role ? 'role=' + role : '', label ? '"' + label + '"' : '']
+    return [
+      tag + id,
+      role ? 'role=' + role : '',
+      label ? '"' + label + '"' : '',
+    ]
       .filter(Boolean)
       .join(' ');
   }
 
   function recordSilentBlur(target, reason) {
     const now = Date.now();
-    if (now - tracer.lastRecordAt < 15 && tracer.silentReparentBlurs.length > 0) {
+    if (
+      now - tracer.lastRecordAt < 15 &&
+      tracer.silentReparentBlurs.length > 0
+    ) {
       return;
     }
     tracer.lastRecordAt = now;
@@ -423,7 +430,11 @@ const String focusReparentTracerScript = r'''
 
   document.addEventListener('focusin', (e) => {
     const target = e.composedPath ? e.composedPath()[0] : e.target;
-    if (target && target !== document.body && target !== document.documentElement) {
+    if (
+      target &&
+      target !== document.body &&
+      target !== document.documentElement
+    ) {
       tracer.lastFocused = target;
     }
   }, true);
@@ -431,7 +442,11 @@ const String focusReparentTracerScript = r'''
   document.addEventListener('blur', (e) => {
     if (tracer.explicitBlurDepth > 0 || e.relatedTarget !== null) return;
     const target = e.composedPath ? e.composedPath()[0] : e.target;
-    if (!target || target === document.body || target === document.documentElement) {
+    if (
+      !target ||
+      target === document.body ||
+      target === document.documentElement
+    ) {
       return;
     }
     Promise.resolve().then(() => {
@@ -636,7 +651,8 @@ const String inspectDomA11yScript = r'''
     addLabel(el.getAttribute('aria-label'));
     if (el.children.length === 0) addLabel(el.textContent);
   }
-  for (const el of queryAllDeep('[role], h1, h2, h3, h4, h5, h6, ul, ol, table')) {
+  const structuralSel = '[role], h1, h2, h3, h4, h5, h6, ul, ol, table';
+  for (const el of queryAllDeep(structuralSel)) {
     const tag = el.tagName.toLowerCase();
     const role = (el.getAttribute('role') || '').trim().toLowerCase();
     if (role) domRoles.add(role);
@@ -687,7 +703,8 @@ const String inspectDomA11yScript = r'''
     if ((el.getAttribute('aria-label') || '').trim()) return true;
     const labelledBy = (el.getAttribute('aria-labelledby') || '').trim();
     if (labelledBy) {
-      const root = typeof el.getRootNode === 'function' ? el.getRootNode() : null;
+      const root =
+        typeof el.getRootNode === 'function' ? el.getRootNode() : null;
       for (const id of labelledBy.split(/\s+/)) {
         const ref =
           (root && typeof root.getElementById === 'function'
@@ -1021,7 +1038,8 @@ const String snapshotPreFocusRectsScript = r'''
       }
     }
   }
-  const sel = 'flt-semantics, button, a[href], input, textarea, select, [tabindex]';
+  const sel =
+    'flt-semantics, button, a[href], input, textarea, select, [tabindex]';
   for (const root of roots) {
     for (const el of root.querySelectorAll(sel)) {
       const r = el.getBoundingClientRect();
@@ -1098,8 +1116,11 @@ const String inspectTabFocusedControlScript = r'''
   const insideEditingHost = Boolean(
     el.closest && el.closest('flt-text-editing-host')
   );
-  const ariaHidden = el.getAttribute && el.getAttribute('aria-hidden') === 'true';
-  const coversViewport = Boolean(r && r.width >= vw * 0.7 && r.height >= vh * 0.6);
+  const ariaHidden =
+    el.getAttribute && el.getAttribute('aria-hidden') === 'true';
+  const coversViewport = Boolean(
+    r && r.width >= vw * 0.7 && r.height >= vh * 0.6
+  );
   const visible = Boolean(
     r && r.width >= 4 && r.height >= 4 &&
     r.right > 0 && r.bottom > 0 && r.x < vw && r.y < vh
@@ -1119,7 +1140,8 @@ const String inspectTabFocusedControlScript = r'''
   const sx = window.scrollX || 0;
   const sy = window.scrollY || 0;
   const preMap = window.__fwaPreFocusRects;
-  const pre = preMap && typeof preMap.get === 'function' ? preMap.get(el) : null;
+  const pre =
+    preMap && typeof preMap.get === 'function' ? preMap.get(el) : null;
   const shiftedOnFocus = Boolean(
     pre &&
     (Math.abs(x - pre.x) > 1.5 ||
@@ -1173,7 +1195,12 @@ String buildVerifyUnfocusedClipScript({
 (async () => {
   const el = window.__fwaLastTabFocused || null;
   if (!el || !el.isConnected) {
-    return { valid: false, shifted: false, stillFocused: false, overlapsActive: false };
+    return {
+      valid: false,
+      shifted: false,
+      stillFocused: false,
+      overlapsActive: false,
+    };
   }
   if ($forceBlur) {
     let cur = document.activeElement;
@@ -1206,7 +1233,12 @@ String buildVerifyUnfocusedClipScript({
     Math.abs(sx - ($beforeScrollX)) > 1.0 ||
     Math.abs(sy - ($beforeScrollY)) > 1.0;
   let overlapsActive = false;
-  if (active && active !== document.body && active !== el && active.getBoundingClientRect) {
+  if (
+    active &&
+    active !== document.body &&
+    active !== el &&
+    active.getBoundingClientRect
+  ) {
     const ar = active.getBoundingClientRect();
     const pad = 4;
     overlapsActive =

@@ -3,28 +3,18 @@ import 'dart:convert';
 import 'findings.dart';
 
 /// Parsed details extracted from `flutter_bootstrap.js` and landing HTML.
-class ParsedBuildConfig {
-  const ParsedBuildConfig({
-    required this.summary,
-    this.mainWasmPath,
-    this.jsSupportRuntimePath,
-    this.mainJsPath,
-    this.fontManifestPath,
-    this.assetManifestPath,
-  });
-
-  final BuildConfigSummary summary;
-  final String? mainWasmPath;
-  final String? jsSupportRuntimePath;
-  final String? mainJsPath;
-  final String? fontManifestPath;
-  final String? assetManifestPath;
-}
+final class const ParsedBuildConfig({
+  required final BuildConfigSummary summary,
+  final String? mainWasmPath,
+  final String? jsSupportRuntimePath,
+  final String? mainJsPath,
+  final String? fontManifestPath,
+  final String? assetManifestPath,
+});
 
 /// Parses `_flutter.buildConfig` and runtime hints from `flutter_bootstrap.js`.
-class BuildConfigParser {
+final class BuildConfigParser {
   const BuildConfigParser._();
-
   static final RegExp _buildConfigAssign = RegExp(
     r'_flutter\.buildConfig\s*=\s*\{',
   );

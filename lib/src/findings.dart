@@ -32,93 +32,85 @@ enum FindingCategory {
 }
 
 /// Canonical typed identifier for every check rule and audit finding.
-enum FindingId {
+enum const FindingId(final String code, final FindingCategory category) {
   // URL check / HTTP caching & protocol rules (`UrlChecker`).
-  indexCacheHeader('F-01', FindingCategory.caching),
-  bootstrapCacheHeader('F-02', FindingCategory.caching),
-  hashedAssetCacheHeader('F-03', FindingCategory.caching),
-  hashedManifestCacheHeader('F-04', FindingCategory.caching),
-  spaRewritePoisoning('F-05', FindingCategory.caching),
-  negativeCache404('F-06', FindingCategory.caching),
-  mutableAssetCacheHeader('F-07', FindingCategory.caching),
-  precacheManifestIntegrity('F-08', FindingCategory.caching),
-  firebaseFastlyCachePass('F-12', FindingCategory.caching),
-  revalidationValidators('R-01', FindingCategory.caching),
-  conditionalRevalidation304('R-02', FindingCategory.caching),
-  wasmMimeType('M-01', FindingCategory.http),
-  javascriptMimeType('M-02', FindingCategory.http),
-  payloadCompression('C-01', FindingCategory.compression),
-  varyAcceptEncoding('C-02', FindingCategory.caching),
-  wasmBuildTarget('W-01', FindingCategory.build),
+  indexCacheHeader('F-01', .caching),
+  bootstrapCacheHeader('F-02', .caching),
+  hashedAssetCacheHeader('F-03', .caching),
+  hashedManifestCacheHeader('F-04', .caching),
+  spaRewritePoisoning('F-05', .caching),
+  negativeCache404('F-06', .caching),
+  mutableAssetCacheHeader('F-07', .caching),
+  precacheManifestIntegrity('F-08', .caching),
+  firebaseFastlyCachePass('F-12', .caching),
+  revalidationValidators('R-01', .caching),
+  conditionalRevalidation304('R-02', .caching),
+  wasmMimeType('M-01', .http),
+  javascriptMimeType('M-02', .http),
+  payloadCompression('C-01', .compression),
+  varyAcceptEncoding('C-02', .caching),
+  wasmBuildTarget('W-01', .build),
 
   // Caching header scale summaries (`CachingHeaderGrader`).
-  cachingOk('CH-OK', FindingCategory.caching),
-  unhashedContent('CH-01', FindingCategory.caching),
-  hostLockedCacheControl('CH-HOST-01', FindingCategory.caching),
+  cachingOk('CH-OK', .caching),
+  unhashedContent('CH-01', .caching),
+  hostLockedCacheControl('CH-HOST-01', .caching),
 
   // Tier 0 static audit findings (`StaticAuditor`).
-  landingHttpError('HTTP-01', FindingCategory.http),
-  wrapperIframeEmbed('WR-01', FindingCategory.wrapper),
-  cloudflareRocketLoader('WR-02', FindingCategory.wrapper),
-  wrapperNeedsTier1('WR-03', FindingCategory.wrapper),
-  externalCdnCanvasKit('CK-01', FindingCategory.build),
-  missingCoopCoep('HD-01', FindingCategory.headers),
-  skwasmForcedSingleThreaded('HD-02', FindingCategory.headers),
-  missingHtmlLang('A11Y-HTML-01', FindingCategory.a11y),
-  viewportZoomRestriction('A11Y-HTML-02', FindingCategory.a11y),
-  missingGstaticPreconnect('NET-01', FindingCategory.network),
-  defaultTemplateMetadata('META-01', FindingCategory.metadata),
-  largeMainWasmPayload('SZ-01', FindingCategory.size),
-  uncompressedSelfHostedEngine('SZ-02', FindingCategory.size),
-  unusedLocalCanvasKit('SZ-03', FindingCategory.size),
-  invalidWasmBinary('WI-00', FindingCategory.wasm),
-  unstrippedWasmNameSection('WI-01', FindingCategory.wasm),
-  missingJsStringBuiltins('WI-02', FindingCategory.wasm),
-  wasmJsTagExceptions('WI-03', FindingCategory.wasm),
-  embeddedWasmFonts('WI-04', FindingCategory.wasm),
-  embeddedWasmBase64Blobs('WI-05', FindingCategory.wasm),
-  embeddedWasmSvgPaths('WI-06', FindingCategory.wasm),
-  embeddedWasmSyntaxGrammar('WI-07', FindingCategory.wasm),
-  largeAppWasmStrings('WI-08', FindingCategory.wasm),
-  engineWasmUnicodeTables('WI-09', FindingCategory.wasm),
-  heavyEagerFontManifest('FN-01', FindingCategory.fonts),
-  publicSourceMaps('SM-01', FindingCategory.sourcemaps),
+  landingHttpError('HTTP-01', .http),
+  wrapperIframeEmbed('WR-01', .wrapper),
+  cloudflareRocketLoader('WR-02', .wrapper),
+  wrapperNeedsTier1('WR-03', .wrapper),
+  externalCdnCanvasKit('CK-01', .build),
+  missingCoopCoep('HD-01', .headers),
+  skwasmForcedSingleThreaded('HD-02', .headers),
+  missingHtmlLang('A11Y-HTML-01', .a11y),
+  viewportZoomRestriction('A11Y-HTML-02', .a11y),
+  missingGstaticPreconnect('NET-01', .network),
+  defaultTemplateMetadata('META-01', .metadata),
+  largeMainWasmPayload('SZ-01', .size),
+  uncompressedSelfHostedEngine('SZ-02', .size),
+  unusedLocalCanvasKit('SZ-03', .size),
+  invalidWasmBinary('WI-00', .wasm),
+  unstrippedWasmNameSection('WI-01', .wasm),
+  missingJsStringBuiltins('WI-02', .wasm),
+  wasmJsTagExceptions('WI-03', .wasm),
+  embeddedWasmFonts('WI-04', .wasm),
+  embeddedWasmBase64Blobs('WI-05', .wasm),
+  embeddedWasmSvgPaths('WI-06', .wasm),
+  embeddedWasmSyntaxGrammar('WI-07', .wasm),
+  largeAppWasmStrings('WI-08', .wasm),
+  engineWasmUnicodeTables('WI-09', .wasm),
+  heavyEagerFontManifest('FN-01', .fonts),
+  publicSourceMaps('SM-01', .sourcemaps),
 
   // Tier 1 live Chrome CDP probe findings (`CdpProbe`).
-  probeWrapperResolved('PR-WR-01', FindingCategory.wrapper),
-  probeFlutterBootTimeout('PR-BOOT-01', FindingCategory.boot),
-  probeMainThreadLongTasks('PR-BOOT-02', FindingCategory.performance),
-  probeSoftwareWebGl('PR-BOOT-03', FindingCategory.runtime),
-  probeConsoleErrors('PR-BOOT-04', FindingCategory.runtime),
-  probeFailedRequests('PR-BOOT-05', FindingCategory.network),
-  probeSkwasmSingleThreaded('PR-RT-01', FindingCategory.runtime),
-  probeDuplicateFontFetches('PR-NET-01', FindingCategory.fonts),
-  probeDuplicateAssetFetches('PR-NET-02', FindingCategory.network),
-  probeLargeNonCodeAssets('PR-NET-03', FindingCategory.network),
-  probeExcessive304Revalidations('PR-CH-01', FindingCategory.caching),
-  probeUncachedWarmPayloads('PR-CH-02', FindingCategory.caching),
-  probeWarmCacheOk('PR-CH-OK', FindingCategory.caching),
-  probeKeyboardFocusTrap('PR-A11Y-01', FindingCategory.a11y),
-  probeStutteredA11yLabels('PR-A11Y-02', FindingCategory.a11y),
-  probeUnlabeledInputs('PR-A11Y-03', FindingCategory.a11y),
-  probeMissingHeadingRole('PR-A11Y-04', FindingCategory.a11y),
-  probeRootWrappingMenubar('PR-A11Y-05', FindingCategory.a11y),
-  probeSilentReparentBlur('PR-A11Y-06', FindingCategory.a11y),
-  probeM3FocusContrastCeiling('PR-A11Y-07', FindingCategory.a11y),
-  probeFocusContrastLow('PR-A11Y-08', FindingCategory.a11y),
-  probeFocusSamplingSkipped('PR-A11Y-09', FindingCategory.a11y),
-  probeUnlabeledInteractive('PR-A11Y-10', FindingCategory.a11y),
-  probeSmallHitTarget('PR-A11Y-11', FindingCategory.a11y),
-  probeFocusContrastOk('PR-A11Y-FOCUS-OK', FindingCategory.a11y),
-  probeOffscreenImeTrap('PR-IME-01', FindingCategory.ime);
-
-  const FindingId(this.code, this.category);
-
-  /// Stable wire/CLI identifier (e.g., `'HD-01'`, `'PR-RT-01'`, `'F-06'`).
-  final String code;
-
-  /// Canonical functional category for this finding.
-  final FindingCategory category;
+  probeWrapperResolved('PR-WR-01', .wrapper),
+  probeFlutterBootTimeout('PR-BOOT-01', .boot),
+  probeMainThreadLongTasks('PR-BOOT-02', .performance),
+  probeSoftwareWebGl('PR-BOOT-03', .runtime),
+  probeConsoleErrors('PR-BOOT-04', .runtime),
+  probeFailedRequests('PR-BOOT-05', .network),
+  probeSkwasmSingleThreaded('PR-RT-01', .runtime),
+  probeDuplicateFontFetches('PR-NET-01', .fonts),
+  probeDuplicateAssetFetches('PR-NET-02', .network),
+  probeLargeNonCodeAssets('PR-NET-03', .network),
+  probeExcessive304Revalidations('PR-CH-01', .caching),
+  probeUncachedWarmPayloads('PR-CH-02', .caching),
+  probeWarmCacheOk('PR-CH-OK', .caching),
+  probeKeyboardFocusTrap('PR-A11Y-01', .a11y),
+  probeStutteredA11yLabels('PR-A11Y-02', .a11y),
+  probeUnlabeledInputs('PR-A11Y-03', .a11y),
+  probeMissingHeadingRole('PR-A11Y-04', .a11y),
+  probeRootWrappingMenubar('PR-A11Y-05', .a11y),
+  probeSilentReparentBlur('PR-A11Y-06', .a11y),
+  probeM3FocusContrastCeiling('PR-A11Y-07', .a11y),
+  probeFocusContrastLow('PR-A11Y-08', .a11y),
+  probeFocusSamplingSkipped('PR-A11Y-09', .a11y),
+  probeUnlabeledInteractive('PR-A11Y-10', .a11y),
+  probeSmallHitTarget('PR-A11Y-11', .a11y),
+  probeFocusContrastOk('PR-A11Y-FOCUS-OK', .a11y),
+  probeOffscreenImeTrap('PR-IME-01', .ime);
 
   /// Static finding IDs that this runtime finding supersedes in merged audits.
   Set<FindingId> get supersedes => switch (this) {
@@ -135,30 +127,20 @@ enum FindingId {
 }
 
 /// One structured finding emitted by the static auditor or live Chrome probe.
-class AuditFinding {
-  const AuditFinding({
-    required this.id,
-    required this.severity,
-    required this.owner,
-    required this.title,
-    required this.detail,
-    this.remediation,
-    this.upstreamIssue,
-    this.impactBytes,
-  });
-
-  final FindingId id;
-  final FindingSeverity severity;
-  final FindingOwner owner;
-  FindingCategory get category => id.category;
-  final String title;
-  final String detail;
-  final String? remediation;
-  final String? upstreamIssue;
+final class const AuditFinding({
+  required final FindingId id,
+  required final FindingSeverity severity,
+  required final FindingOwner owner,
+  required final String title,
+  required final String detail,
+  final String? remediation,
+  final String? upstreamIssue,
 
   /// Estimated user download or runtime byte impact (omitted for unfetched
   /// origin artifacts such as unused `canvaskit/` files or `.map` files).
-  final int? impactBytes;
+  final int? impactBytes,
+}) {
+  FindingCategory get category => id.category;
 
   Map<String, Object?> toJson() => <String, Object?>{
     'id': id.code,
@@ -167,70 +149,46 @@ class AuditFinding {
     'category': category.name,
     'title': title,
     'detail': detail,
-    if (remediation != null) 'remediation': remediation,
-    if (upstreamIssue != null) 'upstream_issue': upstreamIssue,
-    if (impactBytes != null) 'impact_bytes': impactBytes,
+    'remediation': ?remediation,
+    'upstream_issue': ?upstreamIssue,
+    'impact_bytes': ?impactBytes,
   };
 }
 
 /// Decoded and compressed wire sizes for a key web payload artifact.
-class PayloadSizeEntry {
-  const PayloadSizeEntry({
-    required this.path,
-    required this.kind,
-    this.decodedBytes,
-    this.gzipWireBytes,
-    this.brotliWireBytes,
-    this.brotliEncoding,
-  });
-
-  final String path;
-  final String kind;
-  final int? decodedBytes;
-  final int? gzipWireBytes;
-  final int? brotliWireBytes;
-  final String? brotliEncoding;
-
+final class const PayloadSizeEntry({
+  required final String path,
+  required final String kind,
+  final int? decodedBytes,
+  final int? gzipWireBytes,
+  final int? brotliWireBytes,
+  final String? brotliEncoding,
+}) {
   Map<String, Object?> toJson() => <String, Object?>{
     'path': path,
     'kind': kind,
-    if (decodedBytes != null) 'decoded_bytes': decodedBytes,
-    if (gzipWireBytes != null) 'gzip_wire_bytes': gzipWireBytes,
-    if (brotliWireBytes != null) 'brotli_wire_bytes': brotliWireBytes,
-    if (brotliEncoding != null) 'brotli_encoding': brotliEncoding,
+    'decoded_bytes': ?decodedBytes,
+    'gzip_wire_bytes': ?gzipWireBytes,
+    'brotli_wire_bytes': ?brotliWireBytes,
+    'brotli_encoding': ?brotliEncoding,
   };
 }
 
 /// Summary of parsed `_flutter.buildConfig` and runtime bootstrap settings.
-class BuildConfigSummary {
-  const BuildConfigSummary({
-    this.engineRevision,
-    required this.compileTargets,
-    required this.renderers,
-    required this.hasDart2Wasm,
-    required this.hasDart2Js,
-    this.useLocalCanvasKit,
-    this.canvasKitBaseUrl,
-    this.wasmHashesCount = 0,
-    this.deferredWasmSplitDetected = false,
-    this.deferredWasmHints = const <String>[],
-    this.forceSingleThreadedSkwasm = false,
-    this.usesContentHash = false,
-  });
-
-  final String? engineRevision;
-  final List<String> compileTargets;
-  final List<String> renderers;
-  final bool hasDart2Wasm;
-  final bool hasDart2Js;
-  final bool? useLocalCanvasKit;
-  final String? canvasKitBaseUrl;
-  final int wasmHashesCount;
-  final bool deferredWasmSplitDetected;
-  final List<String> deferredWasmHints;
-  final bool forceSingleThreadedSkwasm;
-  final bool usesContentHash;
-
+final class const BuildConfigSummary({
+  final String? engineRevision,
+  required final List<String> compileTargets,
+  required final List<String> renderers,
+  required final bool hasDart2Wasm,
+  required final bool hasDart2Js,
+  final bool? useLocalCanvasKit,
+  final String? canvasKitBaseUrl,
+  final int wasmHashesCount = 0,
+  final bool deferredWasmSplitDetected = false,
+  final List<String> deferredWasmHints = const <String>[],
+  final bool forceSingleThreadedSkwasm = false,
+  final bool usesContentHash = false,
+}) {
   /// Whether Flutter's default `gstatic.com` CanvasKit/Skwasm CDN is expected
   /// to serve engine runtimes at boot (no local `useLocalCanvasKit: true` and
   /// no non-`gstatic.com` `canvasKitBaseUrl`).
@@ -245,13 +203,13 @@ class BuildConfigSummary {
   }
 
   Map<String, Object?> toJson() => <String, Object?>{
-    if (engineRevision != null) 'engine_revision': engineRevision,
+    'engine_revision': ?engineRevision,
     'compile_targets': compileTargets,
     'renderers': renderers,
     'has_dart2wasm': hasDart2Wasm,
     'has_dart2js': hasDart2Js,
-    if (useLocalCanvasKit != null) 'use_local_canvaskit': useLocalCanvasKit,
-    if (canvasKitBaseUrl != null) 'canvaskit_base_url': canvasKitBaseUrl,
+    'use_local_canvaskit': ?useLocalCanvasKit,
+    'canvaskit_base_url': ?canvasKitBaseUrl,
     if (wasmHashesCount > 0) 'wasm_hashes_count': wasmHashesCount,
     'deferred_wasm_split_detected': deferredWasmSplitDetected,
     if (deferredWasmHints.isNotEmpty)
@@ -262,49 +220,31 @@ class BuildConfigSummary {
 }
 
 /// Cross-origin isolation and platform headers observed on the landing page.
-class SecurityHeadersSummary {
-  const SecurityHeadersSummary({
-    required this.detectedPlatform,
-    this.coop,
-    this.coep,
-    required this.crossOriginIsolated,
-  });
-
-  final String detectedPlatform;
-  final String? coop;
-  final String? coep;
-  final bool crossOriginIsolated;
-
+final class const SecurityHeadersSummary({
+  required final String detectedPlatform,
+  final String? coop,
+  final String? coep,
+  required final bool crossOriginIsolated,
+}) {
   Map<String, Object?> toJson() => <String, Object?>{
     'detected_platform': detectedPlatform,
-    if (coop != null) 'coop': coop,
-    if (coep != null) 'coep': coep,
+    'coop': ?coop,
+    'coep': ?coep,
     'cross_origin_isolated': crossOriginIsolated,
   };
 }
 
 /// Summary of `FontManifest.json` eager font assets and sizes.
-class FontAuditSummary {
-  const FontAuditSummary({
-    required this.manifestPath,
-    required this.familyCount,
-    required this.fontAssetCount,
-    required this.probedFontCount,
-    required this.totalWireBytes,
-    this.wireEncoding = 'none',
-    required this.embeddedTtfCount,
-    required this.sampleAssets,
-  });
-
-  final String manifestPath;
-  final int familyCount;
-  final int fontAssetCount;
-  final int probedFontCount;
-  final int totalWireBytes;
-  final String wireEncoding;
-  final int embeddedTtfCount;
-  final List<String> sampleAssets;
-
+final class const FontAuditSummary({
+  required final String manifestPath,
+  required final int familyCount,
+  required final int fontAssetCount,
+  required final int probedFontCount,
+  required final int totalWireBytes,
+  final String wireEncoding = 'none',
+  required final int embeddedTtfCount,
+  required final List<String> sampleAssets,
+}) {
   /// Brotli wire bytes when all probed fonts were served with `br`; otherwise
   /// `0`. Prefer [totalWireBytes] and [wireEncoding].
   int get totalBrotliBytes => wireEncoding == 'br' ? totalWireBytes : 0;
@@ -322,90 +262,63 @@ class FontAuditSummary {
 }
 
 /// Result of verifying a `sourceMappingURL` target via `HEAD`.
-class SourceMapProbe {
-  const SourceMapProbe({
-    required this.artifactPath,
-    required this.sourceMappingUrl,
-    required this.resolvedUrl,
-    required this.reachable,
-    this.statusCode,
-    this.contentLengthBytes,
-    this.leaksLocalPaths = false,
-    this.leakedPathPrefix,
-  });
-
-  final String artifactPath;
-  final String sourceMappingUrl;
-  final String resolvedUrl;
-  final bool reachable;
-  final int? statusCode;
-  final int? contentLengthBytes;
-  final bool leaksLocalPaths;
-  final String? leakedPathPrefix;
-
+final class const SourceMapProbe({
+  required final String artifactPath,
+  required final String sourceMappingUrl,
+  required final String resolvedUrl,
+  required final bool reachable,
+  final int? statusCode,
+  final int? contentLengthBytes,
+  final bool leaksLocalPaths = false,
+  final String? leakedPathPrefix,
+}) {
   Map<String, Object?> toJson() => <String, Object?>{
     'artifact_path': artifactPath,
     'source_mapping_url': sourceMappingUrl,
     'resolved_url': resolvedUrl,
     'reachable': reachable,
-    if (statusCode != null) 'status_code': statusCode,
-    if (contentLengthBytes != null) 'content_length_bytes': contentLengthBytes,
+    'status_code': ?statusCode,
+    'content_length_bytes': ?contentLengthBytes,
     if (leaksLocalPaths) 'leaks_local_paths': true,
-    if (leakedPathPrefix != null) 'leaked_path_prefix': leakedPathPrefix,
+    'leaked_path_prefix': ?leakedPathPrefix,
   };
 }
 
 /// Complete Tier 0 static audit report.
-class StaticAuditReport {
-  const StaticAuditReport({
-    required this.url,
-    required this.finalUrl,
-    required this.wrapperKind,
-    required this.needsTier1WrapperResolution,
-    this.wrapperDetails,
-    this.buildConfig,
-    required this.headers,
-    this.cachingPosture,
-    this.payloadSizes = const <PayloadSizeEntry>[],
-    this.wasmInspection,
-    this.fontAudit,
-    this.sourceMaps = const <SourceMapProbe>[],
-    required this.findings,
-  });
+final class const StaticAuditReport({
+  required final String url,
+  required final String finalUrl,
+  required final String wrapperKind,
+  required final bool needsTier1WrapperResolution,
+  final Map<String, Object?>? wrapperDetails,
+  final BuildConfigSummary? buildConfig,
+  required final SecurityHeadersSummary headers,
+  final CachingPosture? cachingPosture,
+  final List<PayloadSizeEntry> payloadSizes = const <PayloadSizeEntry>[],
+  final WasmInspectionResult? wasmInspection,
+  final FontAuditSummary? fontAudit,
+  final List<SourceMapProbe> sourceMaps = const <SourceMapProbe>[],
+  required final List<AuditFinding> findings,
+}) {
+  bool get hasFailures => hasFindingSeverity(findings, .fail);
 
-  final String url;
-  final String finalUrl;
-  final String wrapperKind;
-  final bool needsTier1WrapperResolution;
-  final Map<String, Object?>? wrapperDetails;
-  final BuildConfigSummary? buildConfig;
-  final SecurityHeadersSummary headers;
-  final CachingPosture? cachingPosture;
-  final List<PayloadSizeEntry> payloadSizes;
-  final WasmInspectionResult? wasmInspection;
-  final FontAuditSummary? fontAudit;
-  final List<SourceMapProbe> sourceMaps;
-  final List<AuditFinding> findings;
-
-  bool get hasFailures => hasFindingSeverity(findings, FindingSeverity.fail);
-
-  bool get hasWarnings => hasFindingSeverity(findings, FindingSeverity.warn);
+  bool get hasWarnings => hasFindingSeverity(findings, .warn);
 
   Map<String, Object?> toJson() => <String, Object?>{
     'url': url,
     if (finalUrl != url) 'final_url': finalUrl,
     'wrapper_kind': wrapperKind,
     'needs_tier1_wrapper_resolution': needsTier1WrapperResolution,
-    if (wrapperDetails != null) 'wrapper_details': wrapperDetails,
-    if (buildConfig != null) 'build_config': buildConfig!.toJson(),
+    'wrapper_details': ?wrapperDetails,
+    'build_config': ?buildConfig?.toJson(),
     'headers': headers.toJson(),
-    if (cachingPosture != null) 'caching_posture': cachingPosture!.name,
+    'caching_posture': ?cachingPosture?.name,
     if (payloadSizes.isNotEmpty)
       'payload_sizes': payloadSizes
           .map((PayloadSizeEntry e) => e.toJson())
           .toList(),
-    if (wasmInspection != null) 'wasm_inspection': wasmInspection!.toJson(),
-    if (fontAudit != null) 'font_audit': fontAudit!.toJson(),
+    'wasm_inspection': ?wasmInspection?.toJson(),
+    'font_audit': ?fontAudit?.toJson(),
     if (sourceMaps.isNotEmpty)
       'source_maps': sourceMaps.map((SourceMapProbe s) => s.toJson()).toList(),
     'findings': findings.map((AuditFinding f) => f.toJson()).toList(),

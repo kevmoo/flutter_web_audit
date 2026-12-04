@@ -944,6 +944,139 @@ void main() {
   });
 }
 
+final class const _MockSiteSpec({
+  required final String wasmPath,
+  required final String mjsPath,
+  required final String jsPath,
+  required final String assetManifest,
+  required final String fontManifest,
+  required final String bootstrapBody,
+  required final String precacheBody,
+  required final String rootCacheControl,
+  required final String hashedCacheControl,
+  required final String? notFoundCacheControl,
+  required final bool includePrecacheManifest,
+  required final bool includeEtag,
+  required final bool includeVary,
+  required final bool spaFallbackOnMissing,
+  required final Map<String, String> extraHeaders,
+  required final Map<String, String> rootExtraHeaders,
+});
+
+http.Response _handleMockSiteRequest(_MockSiteSpec spec, http.Request req) {
+  final path = req.url.path;
+  final common = <String, String>{...spec.extraHeaders};
+  if (path == '/' || path == '/index.html') {
+    return _mockRootResponse(spec, req, common);
+  }
+  if (path == '/flutter_bootstrap.js') {
+    return http.Response(
+      spec.bootstrapBody,
+      200,
+      headers: <String, String>{
+        ...common,
+        ...spec.rootExtraHeaders,
+        'content-type': 'text/javascript',
+        if (spec.rootCacheControl.isNotEmpty)
+          'cache-control': spec.rootCacheControl,
+      },
+    );
+  }
+  if (path == '/${spec.wasmPath}' ||
+      path == '/${spec.mjsPath}' ||
+      path == '/${spec.jsPath}') {
+    final isWasm = path.endsWith('.wasm');
+    return http.Response(
+      'x' * 2048,
+      200,
+      headers: <String, String>{
+        ...common,
+        'content-type': isWasm ? 'application/wasm' : 'text/javascript',
+        if (spec.hashedCacheControl.isNotEmpty)
+          'cache-control': spec.hashedCacheControl,
+        'content-encoding': 'gzip',
+        if (spec.includeVary) 'vary': '${common['vary'] ?? ''} accept-encoding',
+      },
+    );
+  }
+  return _mockSecondaryResponse(spec, path, common);
+}
+
+http.Response _mockRootResponse(
+  _MockSiteSpec spec,
+  http.Request req,
+  Map<String, String> common,
+) {
+  if (spec.includeEtag && req.headers['If-None-Match'] == '"v1"') {
+    return http.Response('', 304, headers: common);
+  }
+  return http.Response(
+    '<!DOCTYPE html><html><body></body></html>',
+    200,
+    headers: <String, String>{
+      ...common,
+      ...spec.rootExtraHeaders,
+      'content-type': 'text/html; charset=utf-8',
+      if (spec.rootCacheControl.isNotEmpty)
+        'cache-control': spec.rootCacheControl,
+      if (spec.includeEtag) 'etag': '"v1"',
+    },
+  );
+}
+
+http.Response _mockSecondaryResponse(
+  _MockSiteSpec spec,
+  String path,
+  Map<String, String> common,
+) {
+  if (path == '/assets/${spec.assetManifest}' ||
+      path == '/assets/${spec.fontManifest}') {
+    return http.Response(
+      '{}',
+      200,
+      headers: <String, String>{
+        ...common,
+        'content-type': 'application/json',
+        if (spec.hashedCacheControl.isNotEmpty)
+          'cache-control': spec.hashedCacheControl,
+      },
+    );
+  }
+  if (spec.includePrecacheManifest && path == '/precache_manifest.json') {
+    return http.Response(
+      spec.precacheBody,
+      200,
+      headers: <String, String>{
+        ...common,
+        'content-type': 'application/json',
+        if (spec.rootCacheControl.isNotEmpty)
+          'cache-control': spec.rootCacheControl,
+      },
+    );
+  }
+  if (spec.spaFallbackOnMissing) {
+    return http.Response(
+      '<!DOCTYPE html><html></html>',
+      200,
+      headers: <String, String>{
+        ...common,
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'max-age=0, must-revalidate',
+      },
+    );
+  }
+  final notFoundCc = spec.notFoundCacheControl;
+  return http.Response(
+    'Not Found',
+    404,
+    headers: <String, String>{
+      ...common,
+      if (notFoundCc != null && notFoundCc.isNotEmpty)
+        'cache-control': notFoundCc,
+    },
+  );
+}
+
 Future<CheckReport> _analyzeSite({
   required bool hashed,
   required String rootCacheControl,
@@ -988,7 +1121,6 @@ Future<CheckReport> _analyzeSite({
     if (hashed) 'assetManifest': assetManifest,
     if (hashed) 'fontManifest': fontManifest,
   });
-  final bootstrapBody = '_flutter.buildConfig = $bootstrapConfig;';
   final precacheBody = jsonEncode(<String, Object?>{
     'version': 1,
     'entries': <Map<String, Object?>>[
@@ -1008,100 +1140,30 @@ Future<CheckReport> _analyzeSite({
     ],
   });
 
-  final client = MockClient((http.Request req) async {
-    final path = req.url.path;
-    final common = <String, String>{...extraHeaders};
-    if (path == '/' || path == '/index.html') {
-      if (includeEtag && req.headers['If-None-Match'] == '"v1"') {
-        return http.Response('', 304, headers: common);
-      }
-      return http.Response(
-        '<!DOCTYPE html><html><body></body></html>',
-        200,
-        headers: <String, String>{
-          ...common,
-          ...rootExtraHeaders,
-          'content-type': 'text/html; charset=utf-8',
-          if (rootCacheControl.isNotEmpty) 'cache-control': rootCacheControl,
-          if (includeEtag) 'etag': '"v1"',
-        },
-      );
-    }
-    if (path == '/flutter_bootstrap.js') {
-      return http.Response(
-        bootstrapBody,
-        200,
-        headers: <String, String>{
-          ...common,
-          ...rootExtraHeaders,
-          'content-type': 'text/javascript',
-          if (rootCacheControl.isNotEmpty) 'cache-control': rootCacheControl,
-        },
-      );
-    }
-    if (path == '/$wasmPath' || path == '/$mjsPath' || path == '/$jsPath') {
-      final isWasm = path.endsWith('.wasm');
-      return http.Response(
-        'x' * 2048,
-        200,
-        headers: <String, String>{
-          ...common,
-          'content-type': isWasm ? 'application/wasm' : 'text/javascript',
-          if (hashedCacheControl.isNotEmpty)
-            'cache-control': hashedCacheControl,
-          'content-encoding': 'gzip',
-          if (includeVary) 'vary': '${common['vary'] ?? ''} accept-encoding',
-        },
-      );
-    }
-    if (path == '/assets/$assetManifest' || path == '/assets/$fontManifest') {
-      return http.Response(
-        '{}',
-        200,
-        headers: <String, String>{
-          ...common,
-          'content-type': 'application/json',
-          if (hashedCacheControl.isNotEmpty)
-            'cache-control': hashedCacheControl,
-        },
-      );
-    }
-    if (includePrecacheManifest && path == '/precache_manifest.json') {
-      return http.Response(
-        precacheBody,
-        200,
-        headers: <String, String>{
-          ...common,
-          'content-type': 'application/json',
-          if (rootCacheControl.isNotEmpty) 'cache-control': rootCacheControl,
-        },
-      );
-    }
-    if (spaFallbackOnMissing) {
-      return http.Response(
-        '<!DOCTYPE html><html></html>',
-        200,
-        headers: <String, String>{
-          ...common,
-          'content-type': 'text/html; charset=utf-8',
-          'cache-control': 'max-age=0, must-revalidate',
-        },
-      );
-    }
-    return http.Response(
-      'Not Found',
-      404,
-      headers: <String, String>{
-        ...common,
-        if (notFoundCacheControl != null && notFoundCacheControl.isNotEmpty)
-          'cache-control': notFoundCacheControl,
-      },
-    );
-  });
+  final spec = _MockSiteSpec(
+    wasmPath: wasmPath,
+    mjsPath: mjsPath,
+    jsPath: jsPath,
+    assetManifest: assetManifest,
+    fontManifest: fontManifest,
+    bootstrapBody: '_flutter.buildConfig = $bootstrapConfig;',
+    precacheBody: precacheBody,
+    rootCacheControl: rootCacheControl,
+    hashedCacheControl: hashedCacheControl,
+    notFoundCacheControl: notFoundCacheControl,
+    includePrecacheManifest: includePrecacheManifest,
+    includeEtag: includeEtag,
+    includeVary: includeVary,
+    spaFallbackOnMissing: spaFallbackOnMissing,
+    extraHeaders: extraHeaders,
+    rootExtraHeaders: rootExtraHeaders,
+  );
 
   return UrlChecker(
     'https://example.test/',
-    client: client,
+    client: MockClient(
+      (http.Request req) async => _handleMockSiteRequest(spec, req),
+    ),
     requireWasm: requireWasm,
   ).analyze();
 }

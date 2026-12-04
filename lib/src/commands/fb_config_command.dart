@@ -4,7 +4,7 @@ import 'package:args/command_runner.dart';
 
 import '../firebase_config.dart';
 
-class FbConfigCommand extends Command<void> {
+final class FbConfigCommand extends Command<void> {
   @override
   final String name = 'fb-config';
   @override

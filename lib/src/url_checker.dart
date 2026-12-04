@@ -43,19 +43,16 @@ String? _lookupHeader(Map<String, String> headers, String lowerName) {
   return null;
 }
 
-class CheckFinding {
-  const CheckFinding({
-    required this.ruleId,
-    required this.severity,
-    String? path,
-    String? url,
-    required this.message,
-  }) : path = path ?? url ?? '';
-
-  final FindingId ruleId;
-  final Severity severity;
+final class const CheckFinding({
+  required final FindingId ruleId,
+  required final Severity severity,
+  String? path,
+  String? url,
+  required final String message,
+}) {
   final String path;
-  final String message;
+
+  this : path = path ?? url ?? '';
 
   String get url => path;
 
@@ -66,60 +63,42 @@ class CheckFinding {
 
 /// Raw HTTP responses captured during [UrlChecker.analyze] so callers can reuse
 /// fetched artifacts without issuing duplicate requests.
-class UrlCheckArtifacts {
-  const UrlCheckArtifacts({
-    required this.baseUri,
-    this.indexResponse,
-    this.bootstrapResponse,
-    this.assetResponses = const <String, http.Response>{},
-    this.missingProbeResponses = const <String, http.Response>{},
-    this.hasHashedAssets = false,
-    this.hasPrecacheManifest = false,
-  });
+final class const UrlCheckArtifacts({
+  required final Uri baseUri,
+  final http.Response? indexResponse,
+  final http.Response? bootstrapResponse,
+  final Map<String, http.Response> assetResponses =
+      const <String, http.Response>{},
+  final Map<String, http.Response> missingProbeResponses =
+      const <String, http.Response>{},
+  final bool hasHashedAssets = false,
+  final bool hasPrecacheManifest = false,
+});
 
-  final Uri baseUri;
-  final http.Response? indexResponse;
-  final http.Response? bootstrapResponse;
-  final Map<String, http.Response> assetResponses;
-  final Map<String, http.Response> missingProbeResponses;
-  final bool hasHashedAssets;
-  final bool hasPrecacheManifest;
-}
-
-class CheckReport {
-  const CheckReport({
-    required this.detectedPlatform,
-    required this.findings,
-    this.artifacts,
-  });
-
-  final HostPlatform detectedPlatform;
-  final List<CheckFinding> findings;
-  final UrlCheckArtifacts? artifacts;
-
-  bool get hasFailures =>
-      findings.any((CheckFinding f) => f.severity == Severity.fail);
+final class const CheckReport({
+  required final HostPlatform detectedPlatform,
+  required final List<CheckFinding> findings,
+  final UrlCheckArtifacts? artifacts,
+}) {
+  bool get hasFailures => findings.any((CheckFinding f) => f.severity == .fail);
 
   bool get hasErrors => hasFailures;
 
-  bool get hasWarnings =>
-      findings.any((CheckFinding f) => f.severity == Severity.warn);
+  bool get hasWarnings => findings.any((CheckFinding f) => f.severity == .warn);
 }
 
-class CacheDirectives {
-  const CacheDirectives({
-    this.noCache = false,
-    this.noStore = false,
-    this.mustRevalidate = false,
-    this.proxyRevalidate = false,
-    this.publicDirective = false,
-    this.privateDirective = false,
-    this.immutable = false,
-    this.maxAge,
-    this.sMaxAge,
-    this.raw = const <String, String?>{},
-  });
-
+final class const CacheDirectives({
+  final bool noCache = false,
+  final bool noStore = false,
+  final bool mustRevalidate = false,
+  final bool proxyRevalidate = false,
+  final bool publicDirective = false,
+  final bool privateDirective = false,
+  final bool immutable = false,
+  final int? maxAge,
+  final int? sMaxAge,
+  final Map<String, String?> raw = const <String, String?>{},
+}) {
   factory CacheDirectives.parse(String? header) {
     if (header == null || header.trim().isEmpty) {
       return const CacheDirectives();
@@ -187,17 +166,6 @@ class CacheDirectives {
     return parts;
   }
 
-  final bool noCache;
-  final bool noStore;
-  final bool mustRevalidate;
-  final bool proxyRevalidate;
-  final bool publicDirective;
-  final bool privateDirective;
-  final bool immutable;
-  final int? maxAge;
-  final int? sMaxAge;
-  final Map<String, String?> raw;
-
   bool get isRevalidatingOrZero =>
       !immutable &&
       (maxAge == null || maxAge! <= 0) &&
@@ -215,24 +183,14 @@ class CacheDirectives {
   }
 }
 
-class _AssetTarget {
-  const _AssetTarget({
-    required this.label,
-    required this.path,
-    required this.isHashed,
-    required this.isManifest,
-  });
+final class const _AssetTarget({
+  required final String label,
+  required final String path,
+  required final bool isHashed,
+  required final bool isManifest,
+});
 
-  final String label;
-  final String path;
-  final bool isHashed;
-  final bool isManifest;
-}
-
-class _ArtifactCollector {
-  _ArtifactCollector(this.baseUri);
-
-  final Uri baseUri;
+final class _ArtifactCollector(final Uri baseUri) {
   http.Response? indexResponse;
   http.Response? bootstrapResponse;
   final Map<String, http.Response> assetResponses = <String, http.Response>{};
@@ -264,7 +222,7 @@ class _ArtifactCollector {
   );
 }
 
-class UrlChecker {
+final class UrlChecker {
   UrlChecker(
     this.targetUrl, {
     http.Client? client,

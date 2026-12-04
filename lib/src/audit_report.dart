@@ -3,23 +3,15 @@ import 'findings.dart';
 
 /// Combined Tier 0 (`static`) + Tier 1 (`probe`) audit report produced by
 /// `flutter_web_audit audit`.
-class AuditReport {
-  const AuditReport({
-    required this.url,
-    required this.staticReport,
-    this.resolvedStaticReport,
-    required this.probeReport,
-  });
-
-  final String url;
-  final StaticAuditReport staticReport;
+final class const AuditReport({
+  required final String url,
+  required final StaticAuditReport staticReport,
 
   /// Optional follow-up Tier 0 static report when Tier 0 detected a wrapper and
   /// Tier 1 followed a same-origin `<iframe>` to the standalone Flutter app.
-  final StaticAuditReport? resolvedStaticReport;
-
-  final ProbeReport probeReport;
-
+  final StaticAuditReport? resolvedStaticReport,
+  required final ProbeReport probeReport,
+}) {
   /// The primary static report representing the standalone Flutter host,
   /// preferring [resolvedStaticReport] when wrapper resolution succeeded.
   StaticAuditReport get effectiveStaticReport =>
@@ -50,11 +42,9 @@ class AuditReport {
     final allFindings = findings;
     return <String, Object?>{
       'url': url,
-      if (resolvedStaticReport != null)
-        'resolved_wrapper_url': resolvedStaticReport!.finalUrl,
+      'resolved_wrapper_url': ?resolvedStaticReport?.finalUrl,
       'static_audit': staticReport.toJson(),
-      if (resolvedStaticReport != null)
-        'resolved_static_audit': resolvedStaticReport!.toJson(),
+      'resolved_static_audit': ?resolvedStaticReport?.toJson(),
       'probe_audit': probeReport.toJson(),
       'findings': allFindings.map((AuditFinding f) => f.toJson()).toList(),
       'summary': buildFindingsSummary(allFindings),

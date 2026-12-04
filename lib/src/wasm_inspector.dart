@@ -3,33 +3,19 @@ import 'dart:typed_data';
 
 /// Aggregated string and embedded-data bloat metrics extracted from a Wasm
 /// binary's `Import` and `Data` sections.
-class WasmStringBloatSummary {
-  const WasmStringBloatSummary({
-    this.importedStringCount = 0,
-    this.importedStringBytes = 0,
-    this.platformTableCount = 0,
-    this.platformTableBytes = 0,
-    this.base64BlobCount = 0,
-    this.base64BlobBytes = 0,
-    this.embeddedTtfCount = 0,
-    this.svgPathCount = 0,
-    this.svgPathBytes = 0,
-    this.grammarClusterCount = 0,
-    this.topSamples = const <String>[],
-  });
-
-  final int importedStringCount;
-  final int importedStringBytes;
-  final int platformTableCount;
-  final int platformTableBytes;
-  final int base64BlobCount;
-  final int base64BlobBytes;
-  final int embeddedTtfCount;
-  final int svgPathCount;
-  final int svgPathBytes;
-  final int grammarClusterCount;
-  final List<String> topSamples;
-
+final class const WasmStringBloatSummary({
+  final int importedStringCount = 0,
+  final int importedStringBytes = 0,
+  final int platformTableCount = 0,
+  final int platformTableBytes = 0,
+  final int base64BlobCount = 0,
+  final int base64BlobBytes = 0,
+  final int embeddedTtfCount = 0,
+  final int svgPathCount = 0,
+  final int svgPathBytes = 0,
+  final int grammarClusterCount = 0,
+  final List<String> topSamples = const <String>[],
+}) {
   /// Imported string constant bytes excluding recognized Flutter Web engine
   /// Unicode and font-fallback lookup tables.
   int get appImportedStringBytes => importedStringBytes > platformTableBytes
@@ -53,38 +39,26 @@ class WasmStringBloatSummary {
 }
 
 /// Static structural inspection result for a WebAssembly binary.
-class WasmInspectionResult {
-  const WasmInspectionResult({
-    required this.valid,
-    required this.totalBytes,
-    this.error,
-    this.sectionBytes = const <String, int>{},
-    this.usesJsStringBuiltins = false,
-    this.usesJsTagExceptionHandling = false,
-    this.unstrippedNameSectionBytes = 0,
-    this.sourceMappingUrl,
-    this.stringBloat = const WasmStringBloatSummary(),
-  });
-
-  final bool valid;
-  final int totalBytes;
-  final String? error;
-  final Map<String, int> sectionBytes;
-  final bool usesJsStringBuiltins;
-  final bool usesJsTagExceptionHandling;
-  final int unstrippedNameSectionBytes;
-  final String? sourceMappingUrl;
-  final WasmStringBloatSummary stringBloat;
-
+final class const WasmInspectionResult({
+  required final bool valid,
+  required final int totalBytes,
+  final String? error,
+  final Map<String, int> sectionBytes = const <String, int>{},
+  final bool usesJsStringBuiltins = false,
+  final bool usesJsTagExceptionHandling = false,
+  final int unstrippedNameSectionBytes = 0,
+  final String? sourceMappingUrl,
+  final WasmStringBloatSummary stringBloat = const WasmStringBloatSummary(),
+}) {
   Map<String, Object?> toJson() => <String, Object?>{
     'valid': valid,
     'total_bytes': totalBytes,
-    if (error != null) 'error': error,
+    'error': ?error,
     'section_bytes': sectionBytes,
     'uses_js_string_builtins': usesJsStringBuiltins,
     'uses_js_tag_exception_handling': usesJsTagExceptionHandling,
     'unstripped_name_section_bytes': unstrippedNameSectionBytes,
-    if (sourceMappingUrl != null) 'source_mapping_url': sourceMappingUrl,
+    'source_mapping_url': ?sourceMappingUrl,
     'string_bloat': stringBloat.toJson(),
   };
 }
@@ -94,8 +68,9 @@ class WasmInspectionResult {
 /// Parses the module header, section framing, `Import` section (with full
 /// WasmGC type framing), `Data` segments, and `Custom` sections (`name`,
 /// `sourceMappingURL`) without disassembling the `Code` section.
-// ignore: avoid_classes_with_only_static_members
-class WasmInspector {
+final class WasmInspector {
+  const WasmInspector._();
+
   static WasmInspectionResult inspect(Uint8List bytes) {
     try {
       return _WasmParser(bytes).parse();
@@ -109,11 +84,7 @@ class WasmInspector {
   }
 }
 
-class _WasmParseError implements Exception {
-  const _WasmParseError(this.message);
-
-  final String message;
-}
+final class const _WasmParseError(final String message) implements Exception;
 
 const Map<int, String> _standardSectionNames = <int, String>{
   1: 'Type',
@@ -142,7 +113,8 @@ const int _maxNamedCustomSections = 8;
 
 final RegExp _safeCustomNamePattern = RegExp(r'^[A-Za-z0-9._:-]{1,32}$');
 final RegExp _svgStartPattern = RegExp(
-  r'^[Mm]\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[\s,]+[+-]?|[+-])(?:\d+(?:\.\d*)?|\.\d+)',
+  r'^[Mm]\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)'
+  r'(?:[\s,]+[+-]?|[+-])(?:\d+(?:\.\d*)?|\.\d+)',
 );
 final RegExp _svgAttrPattern = RegExp(r'''\bd\s*=\s*["']([^"']{12,})["']''');
 final RegExp _wordTokenPattern = RegExp(r'[A-Za-z_][A-Za-z0-9_]*');
@@ -259,13 +231,11 @@ const List<String> _cldrSkeletonMarkers = <String>[
   'MEd',
 ];
 
-class _WasmReader {
-  _WasmReader(this._bytes, this._offset, this._end);
-
-  final Uint8List _bytes;
-  int _offset;
-  final int _end;
-
+final class _WasmReader(
+  final Uint8List _bytes,
+  var int _offset,
+  final int _end,
+) {
   int get remaining => _end - _offset;
   bool get isAtEnd => _offset >= _end;
 
@@ -364,10 +334,7 @@ class _WasmReader {
   }
 }
 
-class _WasmParser {
-  _WasmParser(this._bytes);
-
-  final Uint8List _bytes;
+final class _WasmParser(final Uint8List _bytes) {
   final Map<String, int> _sectionBytes = <String, int>{};
   final _BloatTracker _bloat = _BloatTracker();
   int _otherCustomNameCount = 0;
@@ -665,14 +632,9 @@ bool _isPrintableAscii(int byte) =>
     byte == 0x0A ||
     byte == 0x0D;
 
-class _BloatSample {
-  const _BloatSample(this.bytes, this.label);
+final class const _BloatSample(final int bytes, final String label);
 
-  final int bytes;
-  final String label;
-}
-
-class _BloatTracker {
+final class _BloatTracker {
   int _importedStringCount = 0;
   int _importedStringBytes = 0;
   int _platformTableCount = 0;

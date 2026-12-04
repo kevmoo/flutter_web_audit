@@ -4,7 +4,7 @@ executables:
   flutter_web_audit
 package:flutter_web_audit/flutter_web_audit.dart:
   resolveChromeBinary (function: String Function({List<String> envVars = ['CHROME_EXECUTABLE'], Map<String, String>? environment, String? explicitPath, bool Function(String)? fileExists, List<String> Function(String)? listSubdirectories}))
-  A11yProbeSummary (class extends Object):
+  A11yProbeSummary (class extends Object, final):
     new (const constructor: A11yProbeSummary Function({int axNonIgnoredNodeCount = 0, int axTreeNodeCount = 0, int domSemanticsNodeCount = 0, List<FocusContrastSample> focusContrastSamples = [], int focusableCount = 0, bool hasRootWrappingMenubar = false, List<KeyboardStep> keyboardSteps = [], bool keyboardTrapDetected = false, String? keyboardTrapElement, List<String> missingStructuralRoles = ['heading', 'list', 'table'], List<OffscreenImeInput> offscreenImeInputs = [], List<String> presentStructuralRoles = [], bool semanticsActivated = false, bool semanticsHostFound = false, bool semanticsPlaceholderFound = false, int silentReparentBlurCount = 0, List<String> silentReparentBlurs = [], int smallHitTargetCount = 0, List<SmallHitTarget> smallHitTargets = [], List<String> stutteredLabels = [], int unlabeledInputCount = 0, List<String> unlabeledInputs = [], List<UnlabeledInteractiveControl> unlabeledInteractiveControls = [], int unlabeledInteractiveCount = 0}))
     axNonIgnoredNodeCount (getter: int)
     axTreeNodeCount (getter: int)
@@ -32,7 +32,7 @@ package:flutter_web_audit/flutter_web_audit.dart:
     unlabeledInteractiveControls (getter: List<UnlabeledInteractiveControl>)
     unlabeledInteractiveCount (getter: int)
     toJson (method: Map<String, Object?> Function())
-  AuditFinding (class extends Object):
+  AuditFinding (class extends Object, final):
     new (const constructor: AuditFinding Function({required String detail, required FindingId id, int? impactBytes, required FindingOwner owner, String? remediation, required FindingSeverity severity, required String title, String? upstreamIssue}))
     category (getter: FindingCategory)
     detail (getter: String)
@@ -44,7 +44,7 @@ package:flutter_web_audit/flutter_web_audit.dart:
     title (getter: String)
     upstreamIssue (getter: String?)
     toJson (method: Map<String, Object?> Function())
-  AuditReport (class extends Object):
+  AuditReport (class extends Object, final):
     new (const constructor: AuditReport Function({required ProbeReport probeReport, StaticAuditReport? resolvedStaticReport, required StaticAuditReport staticReport, required String url}))
     effectiveStaticReport (getter: StaticAuditReport)
     findings (getter: List<AuditFinding>)
@@ -55,7 +55,7 @@ package:flutter_web_audit/flutter_web_audit.dart:
     staticReport (getter: StaticAuditReport)
     url (getter: String)
     toJson (method: Map<String, Object?> Function())
-  BuildConfigSummary (class extends Object):
+  BuildConfigSummary (class extends Object, final):
     new (const constructor: BuildConfigSummary Function({String? canvasKitBaseUrl, required List<String> compileTargets, List<String> deferredWasmHints = [], bool deferredWasmSplitDetected = false, String? engineRevision, bool forceSingleThreadedSkwasm = false, required bool hasDart2Js, required bool hasDart2Wasm, required List<String> renderers, bool? useLocalCanvasKit, bool usesContentHash = false, int wasmHashesCount = 0}))
     canvasKitBaseUrl (getter: String?)
     compileTargets (getter: List<String>)
@@ -77,7 +77,7 @@ package:flutter_web_audit/flutter_web_audit.dart:
     optimizable (enum constant: CachingPosture)
     suboptimal (enum constant: CachingPosture)
     values (static const getter: List<CachingPosture>)
-  CdpNetworkRecord (class extends Object):
+  CdpNetworkRecord (class extends Object, final):
     new (constructor: CdpNetworkRecord Function({required String method, required String requestId, required String url}))
     cacheControl (getter: String?)
     cacheControl= (setter: String?)
@@ -104,7 +104,7 @@ package:flutter_web_audit/flutter_web_audit.dart:
     status= (setter: int?)
     url (getter: String)
     toJson (method: Map<String, Object?> Function())
-  CdpParsedScript (class extends Object):
+  CdpParsedScript (class extends Object, final):
     new (const constructor: CdpParsedScript Function({required String scriptId, String? scriptLanguage, String? sourceMapUrl, required String url}))
     path (getter: String)
     scriptId (getter: String)
@@ -112,12 +112,12 @@ package:flutter_web_audit/flutter_web_audit.dart:
     sourceMapUrl (getter: String?)
     url (getter: String)
     toJson (method: Map<String, Object?> Function())
-  CdpProbe (class extends Object):
+  CdpProbe (class extends Object, final):
     run (static method: Future<ProbeReport> Function(Uri, {CdpProbeOptions options = CdpProbeOptions()}))
     new (const constructor: CdpProbe Function({CdpProbeOptions options = CdpProbeOptions()}))
     options (getter: CdpProbeOptions)
     probe (method: Future<ProbeReport> Function(Uri))
-  CdpProbeOptions (class extends Object):
+  CdpProbeOptions (class extends Object, final):
     new (const constructor: CdpProbeOptions Function({bool a11yFocus = false, bool allowCrossOriginIframe = false, bool allowPrivateIps = false, String? chromeBinary, Future<List<InternetAddress>> Function(String)? dnsLookup, List<String> extraChromeFlags = [], bool followIframe = true, int height = 900, bool? noProxyServer, bool noSandbox = false, Duration timeout = Duration(seconds: 25), Future<void> Function(Uri)? uriValidator, bool warm = false, int width = 1440}))
     a11yFocus (getter: bool)
     allowCrossOriginIframe (getter: bool)
@@ -133,14 +133,14 @@ package:flutter_web_audit/flutter_web_audit.dart:
     uriValidator (getter: Future<void> Function(Uri)?)
     warm (getter: bool)
     width (getter: int)
-  CdpServiceWorkerVersion (class extends Object):
+  CdpServiceWorkerVersion (class extends Object, final):
     new (const constructor: CdpServiceWorkerVersion Function({required String runningStatus, required String scriptUrl, required String status, required String versionId}))
     runningStatus (getter: String)
     scriptUrl (getter: String)
     status (getter: String)
     versionId (getter: String)
     toJson (method: Map<String, Object?> Function())
-  CheckFinding (class extends Object):
+  CheckFinding (class extends Object, final):
     new (const constructor: CheckFinding Function({required String message, String? path, required FindingId ruleId, required Severity severity, String? url}))
     message (getter: String)
     path (getter: String)
@@ -148,7 +148,7 @@ package:flutter_web_audit/flutter_web_audit.dart:
     severity (getter: Severity)
     url (getter: String)
     toString (method: String Function())
-  CheckReport (class extends Object):
+  CheckReport (class extends Object, final):
     new (const constructor: CheckReport Function({UrlCheckArtifacts? artifacts, required HostPlatform detectedPlatform, required List<CheckFinding> findings}))
     artifacts (getter: UrlCheckArtifacts?)
     detectedPlatform (getter: HostPlatform)
@@ -156,7 +156,7 @@ package:flutter_web_audit/flutter_web_audit.dart:
     hasErrors (getter: bool)
     hasFailures (getter: bool)
     hasWarnings (getter: bool)
-  ChromeCdpSession (class extends Object):
+  ChromeCdpSession (class extends Object, final):
     launch (static method: Future<ChromeCdpSession> Function({ChromeLaunchOptions options = ChromeLaunchOptions()}))
     blockedRequestUrls (getter: List<String>)
     browserConnection (getter: WipConnection)
@@ -189,11 +189,11 @@ package:flutter_web_audit/flutter_web_audit.dart:
     resetObservations (method: void Function())
     setOffline (method: Future<void> Function(bool))
     snapshot (method: Map<String, Object?> Function())
-  ChromeLaunchException (class extends Object implements Exception):
+  ChromeLaunchException (class extends Object implements Exception, final):
     new (const constructor: ChromeLaunchException Function(String))
     message (getter: String)
     toString (method: String Function())
-  ChromeLaunchOptions (class extends Object):
+  ChromeLaunchOptions (class extends Object, final):
     new (const constructor: ChromeLaunchOptions Function({String? chromeBinary, List<String> envVars = ['CHROME_EXECUTABLE'], List<String> extraFlags = [], bool headless = true, int height = 900, bool noProxyServer = false, bool noSandbox = false, Duration startupTimeout = Duration(seconds: 30), Directory? userDataDir, int width = 1440}))
     chromeBinary (getter: String?)
     envVars (getter: List<String>)
@@ -205,7 +205,7 @@ package:flutter_web_audit/flutter_web_audit.dart:
     startupTimeout (getter: Duration)
     userDataDir (getter: Directory?)
     width (getter: int)
-  ColdBootMetrics (class extends Object):
+  ColdBootMetrics (class extends Object, final):
     new (const constructor: ColdBootMetrics Function({int? canvasMountMs, int consoleErrorCount = 0, List<String> consoleErrors = [], List<String> duplicateAssetUrls = [], int failedRequestCount = 0, int? firstPostBootRafMs, int? flutterViewMountMs, int? jsHeapUsedBytes, int longTaskCount = 0, int maxLongTaskMs = 0, required int requestCount, int? skwasmLinearHeapBytes, List<TopColdAsset> topAssets = [], int totalLongTaskMs = 0, required int wireBytes}))
     canvasMountMs (getter: int?)
     consoleErrorCount (getter: int)
@@ -329,13 +329,12 @@ package:flutter_web_audit/flutter_web_audit.dart:
     ok (enum constant: FindingSeverity)
     values (static const getter: List<FindingSeverity>)
     warn (enum constant: FindingSeverity)
-  FirebaseConfig (class extends Object):
+  FirebaseConfig (class extends Object, final):
     defaultHeaders (static const getter: List<Map<String, Object>> = [{'source': '**', 'headers': [{'key': 'Cache-Control', 'value': 'max-age=0, must-revalidate'}]}, {'source': '**/main.dart.*.{js,wasm,mjs}', 'headers': [{'key': 'Cache-Control', 'value': 'public, max-age=31536000, immutable'}]}, {'source': 'assets/**', 'headers': [{'key': 'Cache-Control', 'value': 'public, max-age=31536000, immutable'}]}, {'source': 'assets/@(AssetManifest.json|AssetManifest.bin|AssetManifest.bin.json|FontManifest.json|NOTICES)', 'headers': [{'key': 'Cache-Control', 'value': 'max-age=0, must-revalidate'}]}, {'source': '404.html', 'headers': [{'key': 'Cache-Control', 'value': 'max-age=0, must-revalidate'}]}])
     guardedSpaRewriteSource (static const getter: String = '!(/assets/**|/canvaskit/**|/icons/**|/main.dart.*)')
     applyUpdates (static method: void Function(Map<String, Object?>, {bool addPredeploy = true, String filePath = 'firebase.json', bool wasm = true}))
     configure (static method: void Function({required bool addPredeploy, required String filePath, bool wasm = true}))
-    new (constructor: FirebaseConfig Function())
-  FocusContrastSample (class extends Object):
+  FocusContrastSample (class extends Object, final):
     new (const constructor: FocusContrastSample Function({String ariaLabel = '', int changedPixelCount = 0, double? contrastRatio, String id = '', String role = '', String? skipReason, bool skipped = false, required String tag}))
     ariaLabel (getter: String)
     changedPixelCount (getter: int)
@@ -349,7 +348,7 @@ package:flutter_web_audit/flutter_web_audit.dart:
     skipped (getter: bool)
     tag (getter: String)
     toJson (method: Map<String, Object?> Function())
-  FontAuditSummary (class extends Object):
+  FontAuditSummary (class extends Object, final):
     new (const constructor: FontAuditSummary Function({required int embeddedTtfCount, required int familyCount, required int fontAssetCount, required String manifestPath, required int probedFontCount, required List<String> sampleAssets, required int totalWireBytes, String wireEncoding = 'none'}))
     embeddedTtfCount (getter: int)
     familyCount (getter: int)
@@ -367,12 +366,12 @@ package:flutter_web_audit/flutter_web_audit.dart:
     generic (enum constant: HostPlatform)
     githubPages (enum constant: HostPlatform)
     values (static const getter: List<HostPlatform>)
-  HttpFetchException (class extends Object implements Exception):
+  HttpFetchException (class extends Object implements Exception, final):
     new (const constructor: HttpFetchException Function(Uri, String))
     message (getter: String)
     uri (getter: Uri)
     toString (method: String Function())
-  KeyboardStep (class extends Object):
+  KeyboardStep (class extends Object, final):
     new (const constructor: KeyboardStep Function({String ariaLabel = '', String id = '', required bool isBody, required String key, String role = '', int silentReparentBlurCount = 0, required String tag, int x = 0, int y = 0}))
     ariaLabel (getter: String)
     displayLabel (getter: String)
@@ -386,7 +385,7 @@ package:flutter_web_audit/flutter_web_audit.dart:
     x (getter: int)
     y (getter: int)
     toJson (method: Map<String, Object?> Function())
-  OffscreenImeInput (class extends Object):
+  OffscreenImeInput (class extends Object, final):
     new (const constructor: OffscreenImeInput Function({bool ariaHidden = false, required int height, bool isActive = false, required String tag, required int width, required int x, required int y}))
     ariaHidden (getter: bool)
     height (getter: int)
@@ -397,7 +396,7 @@ package:flutter_web_audit/flutter_web_audit.dart:
     x (getter: int)
     y (getter: int)
     toJson (method: Map<String, Object?> Function())
-  PayloadSizeEntry (class extends Object):
+  PayloadSizeEntry (class extends Object, final):
     new (const constructor: PayloadSizeEntry Function({String? brotliEncoding, int? brotliWireBytes, int? decodedBytes, int? gzipWireBytes, required String kind, required String path}))
     brotliEncoding (getter: String?)
     brotliWireBytes (getter: int?)
@@ -406,7 +405,7 @@ package:flutter_web_audit/flutter_web_audit.dart:
     kind (getter: String)
     path (getter: String)
     toJson (method: Map<String, Object?> Function())
-  ProbeReport (class extends Object):
+  ProbeReport (class extends Object, final):
     new (const constructor: ProbeReport Function({required A11yProbeSummary a11y, required ColdBootMetrics coldBoot, String? detectedIframeUrl, List<String> detectedIframeUrls = [], required String finalUrl, required List<AuditFinding> findings, required bool flutterReady, bool followedIframe = false, required RuntimeFingerprint runtime, required String url, required int viewportHeight, required int viewportWidth, WarmReloadMetrics? warmReload}))
     a11y (getter: A11yProbeSummary)
     coldBoot (getter: ColdBootMetrics)
@@ -424,14 +423,14 @@ package:flutter_web_audit/flutter_web_audit.dart:
     viewportWidth (getter: int)
     warmReload (getter: WarmReloadMetrics?)
     toJson (method: Map<String, Object?> Function())
-  ReportFormatter (class extends Object):
+  ReportFormatter (class extends Object, final):
     formatAuditJson (static method: String Function(AuditReport))
     formatAuditMarkdown (static method: String Function(AuditReport))
     formatJson (static method: String Function(StaticAuditReport))
     formatMarkdown (static method: String Function(StaticAuditReport))
     formatProbeJson (static method: String Function(ProbeReport))
     formatProbeMarkdown (static method: String Function(ProbeReport))
-  RuntimeFingerprint (class extends Object):
+  RuntimeFingerprint (class extends Object, final):
     new (const constructor: RuntimeFingerprint Function({required String compileTarget, required bool crossOriginIsolated, String? engineRevision, required bool hasCanvas, required bool hasCanvasKit, required bool hasFlutterConfiguration, required bool hasFlutterGlobal, required bool hasFlutterView, required bool isSoftwareRenderer, required String renderer, bool? skwasmIsWimp, int? skwasmLinearHeapBytes, bool? skwasmMultiThreaded, String? webglRenderer, String? webglVendor}))
     fromRawMap (constructor: RuntimeFingerprint Function(Map<Object?, Object?>, {List<String> loadedUrls = []}))
     compileTarget (getter: String)
@@ -450,7 +449,7 @@ package:flutter_web_audit/flutter_web_audit.dart:
     webglRenderer (getter: String?)
     webglVendor (getter: String?)
     toJson (method: Map<String, Object?> Function())
-  SecurityHeadersSummary (class extends Object):
+  SecurityHeadersSummary (class extends Object, final):
     new (const constructor: SecurityHeadersSummary Function({String? coep, String? coop, required bool crossOriginIsolated, required String detectedPlatform}))
     coep (getter: String?)
     coop (getter: String?)
@@ -463,7 +462,7 @@ package:flutter_web_audit/flutter_web_audit.dart:
     ok (enum constant: Severity)
     values (static const getter: List<Severity>)
     warn (enum constant: Severity)
-  SmallHitTarget (class extends Object):
+  SmallHitTarget (class extends Object, final):
     new (const constructor: SmallHitTarget Function({String ariaLabel = '', required int height, String id = '', String role = '', required String tag, required int width}))
     ariaLabel (getter: String)
     displayLabel (getter: String)
@@ -473,7 +472,7 @@ package:flutter_web_audit/flutter_web_audit.dart:
     tag (getter: String)
     width (getter: int)
     toJson (method: Map<String, Object?> Function())
-  SourceMapProbe (class extends Object):
+  SourceMapProbe (class extends Object, final):
     new (const constructor: SourceMapProbe Function({required String artifactPath, int? contentLengthBytes, String? leakedPathPrefix, bool leaksLocalPaths = false, required bool reachable, required String resolvedUrl, required String sourceMappingUrl, int? statusCode}))
     artifactPath (getter: String)
     contentLengthBytes (getter: int?)
@@ -484,12 +483,12 @@ package:flutter_web_audit/flutter_web_audit.dart:
     sourceMappingUrl (getter: String)
     statusCode (getter: int?)
     toJson (method: Map<String, Object?> Function())
-  SsrfBlockedException (class extends Object implements Exception):
+  SsrfBlockedException (class extends Object implements Exception, final):
     new (const constructor: SsrfBlockedException Function(Uri, String))
     reason (getter: String)
     uri (getter: Uri)
     toString (method: String Function())
-  StaticAuditReport (class extends Object):
+  StaticAuditReport (class extends Object, final):
     new (const constructor: StaticAuditReport Function({BuildConfigSummary? buildConfig, CachingPosture? cachingPosture, required String finalUrl, required List<AuditFinding> findings, FontAuditSummary? fontAudit, required SecurityHeadersSummary headers, required bool needsTier1WrapperResolution, List<PayloadSizeEntry> payloadSizes = [], List<SourceMapProbe> sourceMaps = [], required String url, WasmInspectionResult? wasmInspection, Map<String, Object?>? wrapperDetails, required String wrapperKind}))
     buildConfig (getter: BuildConfigSummary?)
     cachingPosture (getter: CachingPosture?)
@@ -507,7 +506,7 @@ package:flutter_web_audit/flutter_web_audit.dart:
     wrapperDetails (getter: Map<String, Object?>?)
     wrapperKind (getter: String)
     toJson (method: Map<String, Object?> Function())
-  StaticAuditor (class extends Object):
+  StaticAuditor (class extends Object, final):
     new (constructor: StaticAuditor Function({bool allowPrivateIps = false, bool requireWasm = true, bool strictContentHash = false, Duration timeout = Duration(seconds: 15)}))
     allowPrivateIps (getter: bool)
     requireWasm (getter: bool)
@@ -515,7 +514,7 @@ package:flutter_web_audit/flutter_web_audit.dart:
     timeout (getter: Duration)
     audit (method: Future<StaticAuditReport> Function(String))
     close (method: void Function())
-  TopColdAsset (class extends Object):
+  TopColdAsset (class extends Object, final):
     new (const constructor: TopColdAsset Function({required String category, String? mimeType, required String path, double? percentOfColdBoot, required String url, required int wireBytes}))
     category (getter: String)
     mimeType (getter: String?)
@@ -524,14 +523,14 @@ package:flutter_web_audit/flutter_web_audit.dart:
     url (getter: String)
     wireBytes (getter: int)
     toJson (method: Map<String, Object?> Function())
-  UnlabeledInteractiveControl (class extends Object):
+  UnlabeledInteractiveControl (class extends Object, final):
     new (const constructor: UnlabeledInteractiveControl Function({String? ancestorLabel, String nodeId = '', required String role}))
     ancestorLabel (getter: String?)
     displayLabel (getter: String)
     nodeId (getter: String)
     role (getter: String)
     toJson (method: Map<String, Object?> Function())
-  UrlCheckArtifacts (class extends Object):
+  UrlCheckArtifacts (class extends Object, final):
     new (const constructor: UrlCheckArtifacts Function({Map<String, Response> assetResponses = {}, required Uri baseUri, Response? bootstrapResponse, bool hasHashedAssets = false, bool hasPrecacheManifest = false, Response? indexResponse, Map<String, Response> missingProbeResponses = {}}))
     assetResponses (getter: Map<String, Response>)
     baseUri (getter: Uri)
@@ -540,7 +539,7 @@ package:flutter_web_audit/flutter_web_audit.dart:
     hasPrecacheManifest (getter: bool)
     indexResponse (getter: Response?)
     missingProbeResponses (getter: Map<String, Response>)
-  UrlChecker (class extends Object):
+  UrlChecker (class extends Object, final):
     checkUrl (static method: Future<void> Function(String, {HostPlatform platform = HostPlatform.auto, bool requireWasm = true, bool verbose = false}))
     new (constructor: UrlChecker Function(String, {Client? client, int minCompressionBytes = 1024, HostPlatform platform = HostPlatform.auto, bool requireWasm = true, bool verbose = false}))
     minCompressionBytes (getter: int)
@@ -550,7 +549,7 @@ package:flutter_web_audit/flutter_web_audit.dart:
     verbose (getter: bool)
     analyze (method: Future<CheckReport> Function())
     run (method: Future<int> Function())
-  WarmReloadMetrics (class extends Object):
+  WarmReloadMetrics (class extends Object, final):
     new (const constructor: WarmReloadMetrics Function({int? canvasMountMs, required int coldWireBytes, String? entrypointCacheControl, bool entrypointDiskCachedWithMaxAge = false, int? firstPostBootRafMs, int? flutterViewMountMs, required int fromDiskCacheCount, int fromMemoryCacheCount = 0, int fromServiceWorkerCount = 0, required int requestCount, required int revalidated304Count, required int uncachedNetworkCount, required int warmWireBytes}))
     canvasMountMs (getter: int?)
     coldWireBytes (getter: int)
@@ -568,7 +567,7 @@ package:flutter_web_audit/flutter_web_audit.dart:
     wireBytesSaved (getter: int)
     wireReductionPercent (getter: double?)
     toJson (method: Map<String, Object?> Function())
-  WasmInspectionResult (class extends Object):
+  WasmInspectionResult (class extends Object, final):
     new (const constructor: WasmInspectionResult Function({String? error, Map<String, int> sectionBytes = {}, String? sourceMappingUrl, WasmStringBloatSummary stringBloat = WasmStringBloatSummary(), required int totalBytes, int unstrippedNameSectionBytes = 0, bool usesJsStringBuiltins = false, bool usesJsTagExceptionHandling = false, required bool valid}))
     error (getter: String?)
     sectionBytes (getter: Map<String, int>)
@@ -580,7 +579,7 @@ package:flutter_web_audit/flutter_web_audit.dart:
     usesJsTagExceptionHandling (getter: bool)
     valid (getter: bool)
     toJson (method: Map<String, Object?> Function())
-  WasmStringBloatSummary (class extends Object):
+  WasmStringBloatSummary (class extends Object, final):
     new (const constructor: WasmStringBloatSummary Function({int base64BlobBytes = 0, int base64BlobCount = 0, int embeddedTtfCount = 0, int grammarClusterCount = 0, int importedStringBytes = 0, int importedStringCount = 0, int platformTableBytes = 0, int platformTableCount = 0, int svgPathBytes = 0, int svgPathCount = 0, List<String> topSamples = []}))
     appImportedStringBytes (getter: int)
     base64BlobBytes (getter: int)

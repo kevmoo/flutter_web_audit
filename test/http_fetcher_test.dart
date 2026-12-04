@@ -10,6 +10,12 @@ import 'package:flutter_web_audit/src/http_fetcher.dart';
 import 'package:test/test.dart';
 
 void main() {
+  _registerSsrfIpClassificationTests();
+  _registerSsrfGuardTests();
+  _registerLiveLoopbackTests();
+}
+
+void _registerSsrfIpClassificationTests() {
   group('HttpFetcher SSRF IP classification', () {
     test('blocks loopback, RFC1918, CGNAT, link-local, unspecified, ULA, and '
         'IPv4-mapped IPv6 addresses', () {
@@ -74,7 +80,9 @@ void main() {
       }
     });
   });
+}
 
+void _registerSsrfGuardTests() {
   group('HttpFetcher SSRF guards', () {
     late HttpServer server;
     var serverHits = 0;
@@ -168,7 +176,9 @@ void main() {
       },
     );
   });
+}
 
+void _registerLiveLoopbackTests() {
   group('HttpFetcher live loopback operations', () {
     late HttpServer server;
 

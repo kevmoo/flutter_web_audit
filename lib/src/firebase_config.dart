@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
-// ignore: avoid_classes_with_only_static_members
-class FirebaseConfig {
+final class FirebaseConfig {
+  const FirebaseConfig._();
   static const List<Map<String, Object>> defaultHeaders = <Map<String, Object>>[
     <String, Object>{
       'source': '**',
@@ -32,7 +32,9 @@ class FirebaseConfig {
       ],
     },
     <String, Object>{
-      'source': 'assets/@(AssetManifest.json|AssetManifest.bin|AssetManifest.bin.json|FontManifest.json|NOTICES)',
+      'source':
+          'assets/@(AssetManifest.json|AssetManifest.bin|'
+          'AssetManifest.bin.json|FontManifest.json|NOTICES)',
       'headers': <Map<String, String>>[
         <String, String>{
           'key': 'Cache-Control',
@@ -51,8 +53,12 @@ class FirebaseConfig {
     },
   ];
 
+  static const String _legacyEntrypointsGlob =
+      '**/{index.html,flutter_bootstrap.js,flutter.js,'
+      'flutter_service_worker.js,manifest.json,version.json}';
+
   static const Set<String> _legacySources = <String>{
-    '**/{index.html,flutter_bootstrap.js,flutter.js,flutter_service_worker.js,manifest.json,version.json}',
+    _legacyEntrypointsGlob,
     '**/*.part.{js,wasm}',
     '**/_module*.wasm',
   };

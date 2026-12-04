@@ -1,63 +1,44 @@
 part of 'cdp_probe.dart';
 
 /// Configuration options for a Tier 1 [CdpProbe] execution.
-class CdpProbeOptions {
-  const CdpProbeOptions({
-    this.width = 1440,
-    this.height = 900,
-    this.warm = false,
-    this.a11yFocus = false,
-    this.allowPrivateIps = false,
-    this.followIframe = true,
-    this.allowCrossOriginIframe = false,
-    this.chromeBinary,
-    this.noProxyServer,
-    this.noSandbox = false,
-    this.extraChromeFlags = const <String>[],
-    this.timeout = const Duration(seconds: 25),
-    this.dnsLookup,
-    this.uriValidator,
-  });
-
-  final int width;
-  final int height;
-  final bool warm;
-  final bool a11yFocus;
-  final bool allowPrivateIps;
-  final bool followIframe;
-  final bool allowCrossOriginIframe;
-  final String? chromeBinary;
-  final bool? noProxyServer;
-  final bool noSandbox;
-  final List<String> extraChromeFlags;
-  final Duration timeout;
-  final DnsLookup? dnsLookup;
+final class const CdpProbeOptions({
+  final int width = 1440,
+  final int height = 900,
+  final bool warm = false,
+  final bool a11yFocus = false,
+  final bool allowPrivateIps = false,
+  final bool followIframe = true,
+  final bool allowCrossOriginIframe = false,
+  final String? chromeBinary,
+  final bool? noProxyServer,
+  final bool noSandbox = false,
+  final List<String> extraChromeFlags = const <String>[],
+  final Duration timeout = const Duration(seconds: 25),
+  final DnsLookup? dnsLookup,
 
   /// Optional custom URI validator overriding [HttpFetcher.validateUri] for
   /// both pre-launch checks and CDP `Fetch` request interception.
-  final Future<void> Function(Uri uri)? uriValidator;
-}
+  final Future<void> Function(Uri uri)? uriValidator,
+});
 
 /// Active Flutter web runtime and graphics capabilities observed in Chrome.
-class RuntimeFingerprint {
-  const RuntimeFingerprint({
-    required this.hasFlutterView,
-    required this.hasCanvas,
-    required this.hasFlutterGlobal,
-    required this.hasFlutterConfiguration,
-    required this.renderer,
-    required this.compileTarget,
-    this.skwasmMultiThreaded,
-    this.skwasmIsWimp,
-    required this.hasCanvasKit,
-    required this.crossOriginIsolated,
-    this.webglRenderer,
-    this.webglVendor,
-    required this.isSoftwareRenderer,
-    this.skwasmLinearHeapBytes,
-    this.engineRevision,
-  });
-
+final class const RuntimeFingerprint({
+  required final bool hasFlutterView,
+  required final bool hasCanvas,
+  required final bool hasFlutterGlobal,
+  required final bool hasFlutterConfiguration,
+  required final String renderer,
+  required final String compileTarget,
+  final bool? skwasmMultiThreaded,
+  final bool? skwasmIsWimp,
+  required final bool hasCanvasKit,
+  required final bool crossOriginIsolated,
+  final String? webglRenderer,
+  final String? webglVendor,
+  required final bool isSoftwareRenderer,
+  final int? skwasmLinearHeapBytes,
+  final String? engineRevision,
+}) {
   /// Parses raw JS evaluation output into a guarded [RuntimeFingerprint].
   factory RuntimeFingerprint.fromRawMap(
     Map<Object?, Object?> raw, {
@@ -98,22 +79,6 @@ class RuntimeFingerprint {
     );
   }
 
-  final bool hasFlutterView;
-  final bool hasCanvas;
-  final bool hasFlutterGlobal;
-  final bool hasFlutterConfiguration;
-  final String renderer;
-  final String compileTarget;
-  final bool? skwasmMultiThreaded;
-  final bool? skwasmIsWimp;
-  final bool hasCanvasKit;
-  final bool crossOriginIsolated;
-  final String? webglRenderer;
-  final String? webglVendor;
-  final bool isSoftwareRenderer;
-  final int? skwasmLinearHeapBytes;
-  final String? engineRevision;
-
   Map<String, Object?> toJson() => <String, Object?>{
     'has_flutter_view': hasFlutterView,
     'has_canvas': hasCanvas,
@@ -121,17 +86,15 @@ class RuntimeFingerprint {
     'has_flutter_configuration': hasFlutterConfiguration,
     'renderer': renderer,
     'compile_target': compileTarget,
-    if (skwasmMultiThreaded != null)
-      'skwasm_multi_threaded': skwasmMultiThreaded,
-    if (skwasmIsWimp != null) 'skwasm_is_wimp': skwasmIsWimp,
+    'skwasm_multi_threaded': ?skwasmMultiThreaded,
+    'skwasm_is_wimp': ?skwasmIsWimp,
     'has_canvaskit': hasCanvasKit,
     'cross_origin_isolated': crossOriginIsolated,
-    if (webglRenderer != null) 'webgl_renderer': webglRenderer,
-    if (webglVendor != null) 'webgl_vendor': webglVendor,
+    'webgl_renderer': ?webglRenderer,
+    'webgl_vendor': ?webglVendor,
     'is_software_renderer': isSoftwareRenderer,
-    if (skwasmLinearHeapBytes != null)
-      'skwasm_linear_heap_bytes': skwasmLinearHeapBytes,
-    if (engineRevision != null) 'engine_revision': engineRevision,
+    'skwasm_linear_heap_bytes': ?skwasmLinearHeapBytes,
+    'engine_revision': ?engineRevision,
   };
 
   static String _classifyRenderer({
@@ -173,69 +136,42 @@ class RuntimeFingerprint {
 }
 
 /// One large network transfer observed during cold boot.
-class TopColdAsset {
-  const TopColdAsset({
-    required this.url,
-    required this.path,
-    required this.wireBytes,
-    required this.category,
-    this.mimeType,
-    this.percentOfColdBoot,
-  });
-
-  final String url;
-  final String path;
-  final int wireBytes;
-  final String category;
-  final String? mimeType;
-  final double? percentOfColdBoot;
-
+final class const TopColdAsset({
+  required final String url,
+  required final String path,
+  required final int wireBytes,
+  required final String category,
+  final String? mimeType,
+  final double? percentOfColdBoot,
+}) {
   Map<String, Object?> toJson() => <String, Object?>{
     'url': url,
     'path': path,
     'wire_bytes': wireBytes,
     'category': category,
-    if (mimeType != null) 'mime_type': mimeType,
-    if (percentOfColdBoot != null) 'percent_of_cold_boot': percentOfColdBoot,
+    'mime_type': ?mimeType,
+    'percent_of_cold_boot': ?percentOfColdBoot,
   };
 }
 
 /// Cold-load network, mount timing, heap, and long-task measurements.
-class ColdBootMetrics {
-  const ColdBootMetrics({
-    required this.wireBytes,
-    required this.requestCount,
-    this.failedRequestCount = 0,
-    this.duplicateAssetUrls = const <String>[],
-    this.topAssets = const <TopColdAsset>[],
-    this.flutterViewMountMs,
-    this.canvasMountMs,
-    this.firstPostBootRafMs,
-    this.jsHeapUsedBytes,
-    this.skwasmLinearHeapBytes,
-    this.longTaskCount = 0,
-    this.totalLongTaskMs = 0,
-    this.maxLongTaskMs = 0,
-    this.consoleErrorCount = 0,
-    this.consoleErrors = const <String>[],
-  });
-
-  final int wireBytes;
-  final int requestCount;
-  final int failedRequestCount;
-  final List<String> duplicateAssetUrls;
-  final List<TopColdAsset> topAssets;
-  final int? flutterViewMountMs;
-  final int? canvasMountMs;
-  final int? firstPostBootRafMs;
-  final int? jsHeapUsedBytes;
-  final int? skwasmLinearHeapBytes;
-  final int longTaskCount;
-  final int totalLongTaskMs;
-  final int maxLongTaskMs;
-  final int consoleErrorCount;
-  final List<String> consoleErrors;
-
+final class const ColdBootMetrics({
+  required final int wireBytes,
+  required final int requestCount,
+  final int failedRequestCount = 0,
+  final List<String> duplicateAssetUrls = const <String>[],
+  final List<TopColdAsset> topAssets = const <TopColdAsset>[],
+  final int? flutterViewMountMs,
+  final int? canvasMountMs,
+  final int? firstPostBootRafMs,
+  final int? jsHeapUsedBytes,
+  final int? skwasmLinearHeapBytes,
+  final int longTaskCount = 0,
+  final int totalLongTaskMs = 0,
+  final int maxLongTaskMs = 0,
+  final int consoleErrorCount = 0,
+  final List<String> consoleErrors = const <String>[],
+}) {
   Map<String, Object?> toJson() => <String, Object?>{
     'wire_bytes': wireBytes,
     'request_count': requestCount,
@@ -244,13 +180,11 @@ class ColdBootMetrics {
       'duplicate_asset_urls': duplicateAssetUrls,
     if (topAssets.isNotEmpty)
       'top_assets': topAssets.map((TopColdAsset a) => a.toJson()).toList(),
-    if (flutterViewMountMs != null) 'flutter_view_mount_ms': flutterViewMountMs,
-    if (canvasMountMs != null) 'canvas_mount_ms': canvasMountMs,
-    if (firstPostBootRafMs != null)
-      'first_post_boot_raf_ms': firstPostBootRafMs,
-    if (jsHeapUsedBytes != null) 'js_heap_used_bytes': jsHeapUsedBytes,
-    if (skwasmLinearHeapBytes != null)
-      'skwasm_linear_heap_bytes': skwasmLinearHeapBytes,
+    'flutter_view_mount_ms': ?flutterViewMountMs,
+    'canvas_mount_ms': ?canvasMountMs,
+    'first_post_boot_raf_ms': ?firstPostBootRafMs,
+    'js_heap_used_bytes': ?jsHeapUsedBytes,
+    'skwasm_linear_heap_bytes': ?skwasmLinearHeapBytes,
     'long_task_count': longTaskCount,
     'total_long_task_ms': totalLongTaskMs,
     'max_long_task_ms': maxLongTaskMs,
@@ -262,37 +196,21 @@ class ColdBootMetrics {
 
 /// Cold-vs-warm disk-cache comparison measured across two Chrome processes
 /// sharing a temporary `--user-data-dir`.
-class WarmReloadMetrics {
-  const WarmReloadMetrics({
-    required this.coldWireBytes,
-    required this.warmWireBytes,
-    required this.requestCount,
-    required this.fromDiskCacheCount,
-    this.fromMemoryCacheCount = 0,
-    this.fromServiceWorkerCount = 0,
-    required this.revalidated304Count,
-    required this.uncachedNetworkCount,
-    this.entrypointDiskCachedWithMaxAge = false,
-    this.entrypointCacheControl,
-    this.flutterViewMountMs,
-    this.canvasMountMs,
-    this.firstPostBootRafMs,
-  });
-
-  final int coldWireBytes;
-  final int warmWireBytes;
-  final int requestCount;
-  final int fromDiskCacheCount;
-  final int fromMemoryCacheCount;
-  final int fromServiceWorkerCount;
-  final int revalidated304Count;
-  final int uncachedNetworkCount;
-  final bool entrypointDiskCachedWithMaxAge;
-  final String? entrypointCacheControl;
-  final int? flutterViewMountMs;
-  final int? canvasMountMs;
-  final int? firstPostBootRafMs;
-
+final class const WarmReloadMetrics({
+  required final int coldWireBytes,
+  required final int warmWireBytes,
+  required final int requestCount,
+  required final int fromDiskCacheCount,
+  final int fromMemoryCacheCount = 0,
+  final int fromServiceWorkerCount = 0,
+  required final int revalidated304Count,
+  required final int uncachedNetworkCount,
+  final bool entrypointDiskCachedWithMaxAge = false,
+  final String? entrypointCacheControl,
+  final int? flutterViewMountMs,
+  final int? canvasMountMs,
+  final int? firstPostBootRafMs,
+}) {
   int get wireBytesSaved => coldWireBytes - warmWireBytes;
 
   double? get wireReductionPercent {
@@ -305,8 +223,7 @@ class WarmReloadMetrics {
     'cold_wire_bytes': coldWireBytes,
     'warm_wire_bytes': warmWireBytes,
     'wire_bytes_saved': wireBytesSaved,
-    if (wireReductionPercent != null)
-      'wire_reduction_percent': wireReductionPercent,
+    'wire_reduction_percent': ?wireReductionPercent,
     'request_count': requestCount,
     'from_disk_cache_count': fromDiskCacheCount,
     if (fromMemoryCacheCount > 0)
@@ -317,35 +234,23 @@ class WarmReloadMetrics {
     'uncached_network_count': uncachedNetworkCount,
     if (entrypointDiskCachedWithMaxAge)
       'entrypoint_disk_cached_with_max_age': true,
-    if (entrypointCacheControl != null)
-      'entrypoint_cache_control': entrypointCacheControl,
-    if (flutterViewMountMs != null) 'flutter_view_mount_ms': flutterViewMountMs,
-    if (canvasMountMs != null) 'canvas_mount_ms': canvasMountMs,
-    if (firstPostBootRafMs != null)
-      'first_post_boot_raf_ms': firstPostBootRafMs,
+    'entrypoint_cache_control': ?entrypointCacheControl,
+    'flutter_view_mount_ms': ?flutterViewMountMs,
+    'canvas_mount_ms': ?canvasMountMs,
+    'first_post_boot_raf_ms': ?firstPostBootRafMs,
   };
 }
 
 /// Geometry of an `<input>` or `<textarea>` inside `<flt-text-editing-host>`.
-class OffscreenImeInput {
-  const OffscreenImeInput({
-    required this.tag,
-    required this.x,
-    required this.y,
-    required this.width,
-    required this.height,
-    this.isActive = false,
-    this.ariaHidden = false,
-  });
-
-  final String tag;
-  final int x;
-  final int y;
-  final int width;
-  final int height;
-  final bool isActive;
-  final bool ariaHidden;
-
+final class const OffscreenImeInput({
+  required final String tag,
+  required final int x,
+  required final int y,
+  required final int width,
+  required final int height,
+  final bool isActive = false,
+  final bool ariaHidden = false,
+}) {
   bool get isOffscreen => x <= -1000 || y <= -1000;
 
   Map<String, Object?> toJson() => <String, Object?>{
@@ -360,29 +265,17 @@ class OffscreenImeInput {
 }
 
 /// One step recorded during real CDP keyboard traversal.
-class KeyboardStep {
-  const KeyboardStep({
-    required this.key,
-    required this.tag,
-    this.id = '',
-    this.role = '',
-    this.ariaLabel = '',
-    required this.isBody,
-    this.x = 0,
-    this.y = 0,
-    this.silentReparentBlurCount = 0,
-  });
-
-  final String key;
-  final String tag;
-  final String id;
-  final String role;
-  final String ariaLabel;
-  final bool isBody;
-  final int x;
-  final int y;
-  final int silentReparentBlurCount;
-
+final class const KeyboardStep({
+  required final String key,
+  required final String tag,
+  final String id = '',
+  final String role = '',
+  final String ariaLabel = '',
+  required final bool isBody,
+  final int x = 0,
+  final int y = 0,
+  final int silentReparentBlurCount = 0,
+}) {
   /// Stable identity string for comparing focus movement across steps.
   String get targetKey => '$tag|$id|$role|$ariaLabel|$x,$y';
 
@@ -399,17 +292,11 @@ class KeyboardStep {
 
 /// A focusable interactive Chrome AXNode missing an accessible name
 /// (WCAG 4.1.2).
-class UnlabeledInteractiveControl {
-  const UnlabeledInteractiveControl({
-    required this.role,
-    this.nodeId = '',
-    this.ancestorLabel,
-  });
-
-  final String role;
-  final String nodeId;
-  final String? ancestorLabel;
-
+final class const UnlabeledInteractiveControl({
+  required final String role,
+  final String nodeId = '',
+  final String? ancestorLabel,
+}) {
   String get displayLabel => ancestorLabel != null
       ? 'role=$role (empty name; wrapped by "$ancestorLabel")'
       : 'role=$role (empty name)';
@@ -417,28 +304,19 @@ class UnlabeledInteractiveControl {
   Map<String, Object?> toJson() => <String, Object?>{
     'role': role,
     if (nodeId.isNotEmpty) 'node_id': nodeId,
-    if (ancestorLabel != null) 'ancestor_label': ancestorLabel,
+    'ancestor_label': ?ancestorLabel,
   };
 }
 
 /// A focusable control smaller than WCAG 2.5.8's `24x24px` minimum hit target.
-class SmallHitTarget {
-  const SmallHitTarget({
-    required this.tag,
-    this.id = '',
-    this.role = '',
-    this.ariaLabel = '',
-    required this.width,
-    required this.height,
-  });
-
-  final String tag;
-  final String id;
-  final String role;
-  final String ariaLabel;
-  final int width;
-  final int height;
-
+final class const SmallHitTarget({
+  required final String tag,
+  final String id = '',
+  final String role = '',
+  final String ariaLabel = '',
+  required final int width,
+  required final int height,
+}) {
   String get displayLabel {
     final label = _formatElementLabel(
       tag: tag,
@@ -457,27 +335,16 @@ class SmallHitTarget {
 }
 
 /// WCAG 1.4.11 canvas focus-indicator contrast measurement for one control.
-class FocusContrastSample {
-  const FocusContrastSample({
-    required this.tag,
-    this.id = '',
-    this.role = '',
-    this.ariaLabel = '',
-    this.contrastRatio,
-    this.changedPixelCount = 0,
-    this.skipped = false,
-    this.skipReason,
-  });
-
-  final String tag;
-  final String id;
-  final String role;
-  final String ariaLabel;
-  final double? contrastRatio;
-  final int changedPixelCount;
-  final bool skipped;
-  final String? skipReason;
-
+final class const FocusContrastSample({
+  required final String tag,
+  final String id = '',
+  final String role = '',
+  final String ariaLabel = '',
+  final double? contrastRatio,
+  final int changedPixelCount = 0,
+  final bool skipped = false,
+  final String? skipReason,
+}) {
   bool get passesWcag1411 =>
       !skipped && contrastRatio != null && contrastRatio! >= 3.0;
 
@@ -497,64 +364,40 @@ class FocusContrastSample {
     'changed_pixel_count': changedPixelCount,
     'passes_wcag_1_4_11': passesWcag1411,
     'skipped': skipped,
-    if (skipReason != null) 'skip_reason': skipReason,
+    'skip_reason': ?skipReason,
   };
 }
 
 /// Public accessibility, IME, keyboard, and optional focus-contrast summary.
-class A11yProbeSummary {
-  const A11yProbeSummary({
-    this.semanticsPlaceholderFound = false,
-    this.semanticsActivated = false,
-    this.semanticsHostFound = false,
-    this.domSemanticsNodeCount = 0,
-    this.axTreeNodeCount = 0,
-    this.axNonIgnoredNodeCount = 0,
-    this.presentStructuralRoles = const <String>[],
-    this.missingStructuralRoles = _structuralRoles,
-    this.stutteredLabels = const <String>[],
-    this.unlabeledInputCount = 0,
-    this.unlabeledInputs = const <String>[],
-    this.unlabeledInteractiveCount = 0,
-    this.unlabeledInteractiveControls = const <UnlabeledInteractiveControl>[],
-    this.smallHitTargetCount = 0,
-    this.smallHitTargets = const <SmallHitTarget>[],
-    this.hasRootWrappingMenubar = false,
-    this.offscreenImeInputs = const <OffscreenImeInput>[],
-    this.focusableCount = 0,
-    this.keyboardSteps = const <KeyboardStep>[],
-    this.keyboardTrapDetected = false,
-    this.keyboardTrapElement,
-    this.silentReparentBlurCount = 0,
-    this.silentReparentBlurs = const <String>[],
-    this.focusContrastSamples = const <FocusContrastSample>[],
-  });
-
-  final bool semanticsPlaceholderFound;
-  final bool semanticsActivated;
-  final bool semanticsHostFound;
-  final int domSemanticsNodeCount;
-  final int axTreeNodeCount;
-  final int axNonIgnoredNodeCount;
-  final List<String> presentStructuralRoles;
-  final List<String> missingStructuralRoles;
-  final List<String> stutteredLabels;
-  final int unlabeledInputCount;
-  final List<String> unlabeledInputs;
-  final int unlabeledInteractiveCount;
-  final List<UnlabeledInteractiveControl> unlabeledInteractiveControls;
-  final int smallHitTargetCount;
-  final List<SmallHitTarget> smallHitTargets;
-  final bool hasRootWrappingMenubar;
-  final List<OffscreenImeInput> offscreenImeInputs;
-  final int focusableCount;
-  final List<KeyboardStep> keyboardSteps;
-  final bool keyboardTrapDetected;
-  final String? keyboardTrapElement;
-  final int silentReparentBlurCount;
-  final List<String> silentReparentBlurs;
-  final List<FocusContrastSample> focusContrastSamples;
-
+final class const A11yProbeSummary({
+  final bool semanticsPlaceholderFound = false,
+  final bool semanticsActivated = false,
+  final bool semanticsHostFound = false,
+  final int domSemanticsNodeCount = 0,
+  final int axTreeNodeCount = 0,
+  final int axNonIgnoredNodeCount = 0,
+  final List<String> presentStructuralRoles = const <String>[],
+  final List<String> missingStructuralRoles = _structuralRoles,
+  final List<String> stutteredLabels = const <String>[],
+  final int unlabeledInputCount = 0,
+  final List<String> unlabeledInputs = const <String>[],
+  final int unlabeledInteractiveCount = 0,
+  final List<UnlabeledInteractiveControl> unlabeledInteractiveControls =
+      const <UnlabeledInteractiveControl>[],
+  final int smallHitTargetCount = 0,
+  final List<SmallHitTarget> smallHitTargets = const <SmallHitTarget>[],
+  final bool hasRootWrappingMenubar = false,
+  final List<OffscreenImeInput> offscreenImeInputs =
+      const <OffscreenImeInput>[],
+  final int focusableCount = 0,
+  final List<KeyboardStep> keyboardSteps = const <KeyboardStep>[],
+  final bool keyboardTrapDetected = false,
+  final String? keyboardTrapElement,
+  final int silentReparentBlurCount = 0,
+  final List<String> silentReparentBlurs = const <String>[],
+  final List<FocusContrastSample> focusContrastSamples =
+      const <FocusContrastSample>[],
+}) {
   bool get hasOffscreenImeTrap => offscreenImeInputs.isNotEmpty;
 
   Map<String, Object?> toJson() => <String, Object?>{
@@ -591,8 +434,7 @@ class A11yProbeSummary {
           .toList(),
     'focusable_count': focusableCount,
     'keyboard_trap_detected': keyboardTrapDetected,
-    if (keyboardTrapElement != null)
-      'keyboard_trap_element': keyboardTrapElement,
+    'keyboard_trap_element': ?keyboardTrapElement,
     if (keyboardSteps.isNotEmpty)
       'keyboard_steps': keyboardSteps
           .map((KeyboardStep s) => s.toJson())
@@ -608,45 +450,29 @@ class A11yProbeSummary {
 }
 
 /// Complete Tier 1 Chrome CDP runtime, boot-timing, and accessibility report.
-class ProbeReport {
-  const ProbeReport({
-    required this.url,
-    required this.finalUrl,
-    this.detectedIframeUrl,
-    this.detectedIframeUrls = const <String>[],
-    this.followedIframe = false,
-    required this.flutterReady,
-    required this.viewportWidth,
-    required this.viewportHeight,
-    required this.runtime,
-    required this.coldBoot,
-    this.warmReload,
-    required this.a11y,
-    required this.findings,
-  });
+final class const ProbeReport({
+  required final String url,
+  required final String finalUrl,
+  final String? detectedIframeUrl,
+  final List<String> detectedIframeUrls = const <String>[],
+  final bool followedIframe = false,
+  required final bool flutterReady,
+  required final int viewportWidth,
+  required final int viewportHeight,
+  required final RuntimeFingerprint runtime,
+  required final ColdBootMetrics coldBoot,
+  final WarmReloadMetrics? warmReload,
+  required final A11yProbeSummary a11y,
+  required final List<AuditFinding> findings,
+}) {
+  bool get hasFailures => hasFindingSeverity(findings, .fail);
 
-  final String url;
-  final String finalUrl;
-  final String? detectedIframeUrl;
-  final List<String> detectedIframeUrls;
-  final bool followedIframe;
-  final bool flutterReady;
-  final int viewportWidth;
-  final int viewportHeight;
-  final RuntimeFingerprint runtime;
-  final ColdBootMetrics coldBoot;
-  final WarmReloadMetrics? warmReload;
-  final A11yProbeSummary a11y;
-  final List<AuditFinding> findings;
-
-  bool get hasFailures => hasFindingSeverity(findings, FindingSeverity.fail);
-
-  bool get hasWarnings => hasFindingSeverity(findings, FindingSeverity.warn);
+  bool get hasWarnings => hasFindingSeverity(findings, .warn);
 
   Map<String, Object?> toJson() => <String, Object?>{
     'url': url,
     if (finalUrl != url) 'final_url': finalUrl,
-    if (detectedIframeUrl != null) 'detected_iframe_url': detectedIframeUrl,
+    'detected_iframe_url': ?detectedIframeUrl,
     if (detectedIframeUrls.length > 1)
       'detected_iframe_urls': detectedIframeUrls,
     'followed_iframe': followedIframe,
@@ -654,7 +480,7 @@ class ProbeReport {
     'viewport': <String, int>{'width': viewportWidth, 'height': viewportHeight},
     'runtime': runtime.toJson(),
     'cold_boot': coldBoot.toJson(),
-    if (warmReload != null) 'warm_reload': warmReload!.toJson(),
+    'warm_reload': ?warmReload?.toJson(),
     'a11y': a11y.toJson(),
     'findings': findings.map((AuditFinding f) => f.toJson()).toList(),
     'summary': buildFindingsSummary(findings),

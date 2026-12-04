@@ -14,53 +14,32 @@ final RegExp _devToolsListeningPattern = RegExp(
 
 /// Thrown when a Chrome/Chromium binary cannot be located or fails to start
 /// with Chrome DevTools Protocol enabled.
-class ChromeLaunchException implements Exception {
-  const ChromeLaunchException(this.message);
-
-  final String message;
-
+final class const ChromeLaunchException(final String message)
+    implements Exception {
   @override
   String toString() => message;
 }
 
 /// Configuration for launching a headless or headed Chromium session over CDP.
-class ChromeLaunchOptions {
-  const ChromeLaunchOptions({
-    this.width = 1440,
-    this.height = 900,
-    this.userDataDir,
-    this.headless = true,
-    this.noProxyServer = false,
-    this.noSandbox = false,
-    this.extraFlags = const <String>[],
-    this.chromeBinary,
-    this.envVars = const <String>['CHROME_EXECUTABLE'],
-    this.startupTimeout = const Duration(seconds: 30),
-  });
-
-  final int width;
-  final int height;
-  final Directory? userDataDir;
-  final bool headless;
-  final bool noProxyServer;
-  final bool noSandbox;
-  final List<String> extraFlags;
-  final String? chromeBinary;
-  final List<String> envVars;
-  final Duration startupTimeout;
-}
+final class const ChromeLaunchOptions({
+  final int width = 1440,
+  final int height = 900,
+  final Directory? userDataDir,
+  final bool headless = true,
+  final bool noProxyServer = false,
+  final bool noSandbox = false,
+  final List<String> extraFlags = const <String>[],
+  final String? chromeBinary,
+  final List<String> envVars = const <String>['CHROME_EXECUTABLE'],
+  final Duration startupTimeout = const Duration(seconds: 30),
+});
 
 /// One network request observed over Chrome DevTools Protocol.
-class CdpNetworkRecord {
-  CdpNetworkRecord({
-    required this.requestId,
-    required this.url,
-    required this.method,
-  });
-
-  final String requestId;
-  final String url;
-  final String method;
+final class CdpNetworkRecord({
+  required final String requestId,
+  required final String url,
+  required final String method,
+}) {
   int? status;
   String? mimeType;
   String? cacheControl;
@@ -97,19 +76,12 @@ class CdpNetworkRecord {
 }
 
 /// A service worker version reported by `ServiceWorker.workerVersionUpdated`.
-class CdpServiceWorkerVersion {
-  const CdpServiceWorkerVersion({
-    required this.versionId,
-    required this.scriptUrl,
-    required this.status,
-    required this.runningStatus,
-  });
-
-  final String versionId;
-  final String scriptUrl;
-  final String status;
-  final String runningStatus;
-
+final class const CdpServiceWorkerVersion({
+  required final String versionId,
+  required final String scriptUrl,
+  required final String status,
+  required final String runningStatus,
+}) {
   Map<String, Object?> toJson() => <String, Object?>{
     'versionId': versionId,
     'scriptUrl': scriptUrl,
@@ -119,19 +91,12 @@ class CdpServiceWorkerVersion {
 }
 
 /// A script or WebAssembly module parsed by V8 (`Debugger.scriptParsed`).
-class CdpParsedScript {
-  const CdpParsedScript({
-    required this.scriptId,
-    required this.url,
-    this.sourceMapUrl,
-    this.scriptLanguage,
-  });
-
-  final String scriptId;
-  final String url;
-  final String? sourceMapUrl;
-  final String? scriptLanguage;
-
+final class const CdpParsedScript({
+  required final String scriptId,
+  required final String url,
+  final String? sourceMapUrl,
+  final String? scriptLanguage,
+}) {
   String get path => Uri.tryParse(url)?.path ?? url;
 
   Map<String, Object?> toJson() => <String, Object?>{
@@ -139,7 +104,7 @@ class CdpParsedScript {
     'url': url,
     if (sourceMapUrl != null && sourceMapUrl!.isNotEmpty)
       'sourceMapUrl': sourceMapUrl,
-    if (scriptLanguage != null) 'scriptLanguage': scriptLanguage,
+    'scriptLanguage': ?scriptLanguage,
   };
 }
 
@@ -281,17 +246,11 @@ String? _findFirstExisting(
   return null;
 }
 
-class _CacheSearchSpec {
-  const _CacheSearchSpec({
-    required this.root,
-    required this.prefix,
-    required this.relativeBinaries,
-  });
-
-  final String root;
-  final String prefix;
-  final List<String> relativeBinaries;
-}
+final class const _CacheSearchSpec({
+  required final String root,
+  required final String prefix,
+  required final List<String> relativeBinaries,
+});
 
 /// Builds the Chromium launch arguments from [options].
 ///
@@ -341,7 +300,7 @@ bool isDevToolsFatalStderrLine(String line) =>
 
 /// Shared Chrome DevTools Protocol session for Tier 1 probing and local
 /// browser verification harnesses.
-class ChromeCdpSession {
+final class ChromeCdpSession {
   ChromeCdpSession._(
     this._process,
     this._page,
@@ -1148,7 +1107,7 @@ class ChromeCdpSession {
   }
 }
 
-class _DevToolsStartup {
+final class _DevToolsStartup {
   const _DevToolsStartup({
     required this.wsUrl,
     required this.stderrSubscription,
