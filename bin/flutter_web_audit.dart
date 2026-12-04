@@ -1,7 +1,11 @@
 import 'dart:io';
 
 import 'package:args/command_runner.dart';
-import 'package:flutter_web_audit/flutter_web_audit.dart';
+import 'package:flutter_web_audit/src/commands/audit_command.dart';
+import 'package:flutter_web_audit/src/commands/check_command.dart';
+import 'package:flutter_web_audit/src/commands/fb_config_command.dart';
+import 'package:flutter_web_audit/src/commands/probe_command.dart';
+import 'package:flutter_web_audit/src/commands/static_command.dart';
 import 'package:stack_trace/stack_trace.dart';
 
 void main(List<String> args) {

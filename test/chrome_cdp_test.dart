@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:flutter_web_audit/flutter_web_audit.dart';
+import 'package:flutter_web_audit/src/chrome_cdp.dart';
 import 'package:test/test.dart';
 
 bool _hasLocalChrome() {

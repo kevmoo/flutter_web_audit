@@ -4,6 +4,7 @@ library;
 import 'dart:convert';
 
 import 'package:flutter_web_audit/flutter_web_audit.dart';
+import 'package:flutter_web_audit/src/caching_scale.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:test/test.dart';

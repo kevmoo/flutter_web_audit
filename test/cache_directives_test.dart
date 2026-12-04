@@ -1,4 +1,5 @@
 import 'package:flutter_web_audit/flutter_web_audit.dart';
+import 'package:flutter_web_audit/src/url_checker.dart' show CacheDirectives;
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:test/test.dart';

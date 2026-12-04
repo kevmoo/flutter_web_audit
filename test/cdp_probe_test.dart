@@ -7,6 +7,7 @@ import 'package:flutter_web_audit/src/cdp_probe.dart';
 import 'package:flutter_web_audit/src/chrome_cdp.dart';
 import 'package:flutter_web_audit/src/findings.dart';
 import 'package:flutter_web_audit/src/http_fetcher.dart';
+import 'package:flutter_web_audit/src/png_contrast.dart';
 import 'package:test/test.dart';
 
 bool _hasLocalChrome() {
@@ -153,12 +154,12 @@ void main() {
 
   group('Pure-Dart detectors (stutter, keyboard trap, duplicate URLs)', () {
     test('detects stuttered duplicate labels without false positives', () {
-      expect(CdpProbe.isStutteredLabel('Bold (Ctrl+B) Bold (Ctrl+B)'), isTrue);
-      expect(CdpProbe.isStutteredLabel('Save\nSave'), isTrue);
-      expect(CdpProbe.isStutteredLabel('Zoom in, Zoom in'), isTrue);
-      expect(CdpProbe.isStutteredLabel('Bold (Ctrl+B)'), isFalse);
-      expect(CdpProbe.isStutteredLabel('100 100'), isFalse);
-      expect(CdpProbe.isStutteredLabel('OK'), isFalse);
+      expect(isStutteredLabel('Bold (Ctrl+B) Bold (Ctrl+B)'), isTrue);
+      expect(isStutteredLabel('Save\nSave'), isTrue);
+      expect(isStutteredLabel('Zoom in, Zoom in'), isTrue);
+      expect(isStutteredLabel('Bold (Ctrl+B)'), isFalse);
+      expect(isStutteredLabel('100 100'), isFalse);
+      expect(isStutteredLabel('OK'), isFalse);
     });
 
     test('detects WCAG 2.1.2 keyboard focus traps and ignores cycles', () {
@@ -175,14 +176,11 @@ void main() {
         ),
         KeyboardStep(key: 'Escape', tag: 'textarea', id: 'ed', isBody: false),
       ];
-      final trap = CdpProbe.detectKeyboardTrap(trappedSteps, focusableCount: 4);
+      final trap = detectKeyboardTrap(trappedSteps, focusableCount: 4);
       expect(trap.trapped, isTrue);
       expect(trap.element, contains('textarea#ed'));
 
-      final singleControl = CdpProbe.detectKeyboardTrap(
-        trappedSteps,
-        focusableCount: 1,
-      );
+      final singleControl = detectKeyboardTrap(trappedSteps, focusableCount: 1);
       expect(singleControl.trapped, isFalse);
 
       const healthyCycle = <KeyboardStep>[
@@ -193,7 +191,7 @@ void main() {
         KeyboardStep(key: 'Shift+Tab', tag: 'button', id: 'a', isBody: false),
       ];
       expect(
-        CdpProbe.detectKeyboardTrap(healthyCycle, focusableCount: 2).trapped,
+        detectKeyboardTrap(healthyCycle, focusableCount: 2).trapped,
         isFalse,
       );
     });
@@ -223,7 +221,7 @@ void main() {
             ..status = 200
             ..fromMemoryCache = true;
 
-      final dups = CdpProbe.findDuplicateAssetUrls(<CdpNetworkRecord>[
+      final dups = findDuplicateAssetUrls(<CdpNetworkRecord>[
         font1,
         font2,
         cached1,
@@ -250,7 +248,7 @@ void main() {
         b: 230,
         filterType: 1,
       );
-      final m3Diff = CdpProbe.computePngFocusContrast(whitePng, m3OverlayPng);
+      final m3Diff = computePngFocusContrast(whitePng, m3OverlayPng);
       expect(m3Diff, isNotNull);
       expect(m3Diff!.changedPixels, 144);
       expect(m3Diff.contrastRatio, inInclusiveRange(1.20, 1.30));
@@ -263,11 +261,11 @@ void main() {
         b: 232,
         filterType: 4,
       );
-      final ringDiff = CdpProbe.computePngFocusContrast(whitePng, blueRingPng);
+      final ringDiff = computePngFocusContrast(whitePng, blueRingPng);
       expect(ringDiff, isNotNull);
       expect(ringDiff!.contrastRatio, greaterThan(4.0));
 
-      final unchanged = CdpProbe.computePngFocusContrast(whitePng, whitePng);
+      final unchanged = computePngFocusContrast(whitePng, whitePng);
       expect(unchanged, isNotNull);
       expect(unchanged!.changedPixels, 0);
       expect(unchanged.contrastRatio, 1.0);
@@ -275,7 +273,7 @@ void main() {
 
     test('returns null cleanly on malformed PNG bytes', () {
       final bad = Uint8List.fromList(<int>[1, 2, 3, 4]);
-      expect(CdpProbe.computePngFocusContrast(bad, bad), isNull);
+      expect(computePngFocusContrast(bad, bad), isNull);
     });
   });
 
@@ -302,7 +300,7 @@ void main() {
         isSoftwareRenderer: true,
       );
 
-      final swFindings = CdpProbe.classifyFindings(
+      final swFindings = classifyProbeFindings(
         flutterReady: true,
         detectedIframeUrl: null,
         followedIframe: false,
@@ -335,7 +333,7 @@ void main() {
         webglRenderer: 'ANGLE (Apple, Apple M4)',
         isSoftwareRenderer: false,
       );
-      final hwFindings = CdpProbe.classifyFindings(
+      final hwFindings = classifyProbeFindings(
         flutterReady: true,
         detectedIframeUrl: null,
         followedIframe: false,
@@ -417,7 +415,7 @@ void main() {
         ],
       );
 
-      final findings = CdpProbe.classifyFindings(
+      final findings = classifyProbeFindings(
         flutterReady: true,
         detectedIframeUrl: null,
         followedIframe: false,
@@ -564,7 +562,7 @@ void main() {
         ],
       );
 
-      final findings = CdpProbe.classifyFindings(
+      final findings = classifyProbeFindings(
         flutterReady: true,
         detectedIframeUrl: null,
         followedIframe: false,
@@ -679,7 +677,7 @@ void main() {
           },
         ];
 
-        final found = CdpProbe.findUnlabeledInteractiveControls(axNodes);
+        final found = findUnlabeledInteractiveControls(axNodes);
         expect(found, hasLength(1));
         expect(found.single.role, 'button');
         expect(found.single.nodeId, '47');
@@ -717,7 +715,7 @@ void main() {
               ..mimeType = 'application/wasm'
               ..encodedDataLength = 250000;
 
-        final top = CdpProbe.extractTopColdAssets(<CdpNetworkRecord>[
+        final top = extractTopColdAssets(<CdpNetworkRecord>[
           heroImg,
           engineWasm,
           customWasm,
@@ -976,17 +974,17 @@ void main() {
 void _registerRegressionTests() {
   test('effectiveChromeStartupTimeout floors cold launch budget at 30s', () {
     expect(
-      CdpProbe.effectiveChromeStartupTimeout(const Duration(seconds: 10)),
+      effectiveChromeStartupTimeout(const Duration(seconds: 10)),
       const Duration(seconds: 30),
     );
     expect(
-      CdpProbe.effectiveChromeStartupTimeout(const Duration(seconds: 45)),
+      effectiveChromeStartupTimeout(const Duration(seconds: 45)),
       const Duration(seconds: 45),
     );
   });
 
   test('dedupeStutteredLabels collapses newline and space variants', () {
-    final deduped = CdpProbe.dedupeStutteredLabels(const <String>[
+    final deduped = dedupeStutteredLabels(const <String>[
       'Bold (Ctrl+B)\nBold (Ctrl+B)',
       'Bold (Ctrl+B) Bold (Ctrl+B)',
       'Italic (Ctrl+I)   Italic (Ctrl+I)',
