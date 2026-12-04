@@ -351,7 +351,7 @@ final class HttpFetcher {
 
   static InternetAddress _selectPreferredAddress(List<InternetAddress> addrs) =>
       addrs.firstWhere(
-        (InternetAddress a) => a.type == InternetAddressType.IPv4,
+        (InternetAddress a) => a.type == .IPv4,
         orElse: () => addrs.first,
       );
 
@@ -369,8 +369,8 @@ final class HttpFetcher {
           .openUrl(method, uri)
           .timeout(_remainingTime(deadline, uri));
       request.followRedirects = false;
-      for (final entry in headers.entries) {
-        request.headers.set(entry.key, entry.value);
+      for (final MapEntry(:key, :value) in headers.entries) {
+        request.headers.set(key, value);
       }
       return request.close().timeout(_remainingTime(deadline, uri));
     },
@@ -448,7 +448,7 @@ final class HttpFetcher {
 
   Duration _remainingTime(DateTime deadline, Uri uri) {
     final remaining = deadline.difference(DateTime.now());
-    if (remaining <= Duration.zero) {
+    if (remaining <= .zero) {
       throw HttpFetchException(
         uri,
         'Request timed out after ${timeout.inSeconds}s.',
@@ -588,30 +588,25 @@ final class HttpFetcher {
   /// discard, or an IPv4-mapped IPv6 equivalent.
   static bool isPrivateOrSpecialAddress(InternetAddress address) {
     final bytes = address.rawAddress;
-    if (address.type == InternetAddressType.IPv4 && bytes.length == 4) {
+    if (address.type == .IPv4 && bytes.length == 4) {
       return _isPrivateIpv4Bytes(bytes, 0);
     }
-    if (address.type == InternetAddressType.IPv6 && bytes.length == 16) {
+    if (address.type == .IPv6 && bytes.length == 16) {
       return _isPrivateIpv6Bytes(bytes);
     }
     return true;
   }
 
-  static bool _isPrivateIpv4Bytes(Uint8List b, int o) {
-    final b0 = b[o];
-    final b1 = b[o + 1];
-    if (b0 == 0 || b0 == 10 || b0 == 127 || b0 >= 224) return true;
-    return _isPrivateIpv4TwoOctet(b0, b1);
-  }
-
-  static bool _isPrivateIpv4TwoOctet(int b0, int b1) => switch (b0) {
-    169 => b1 == 254,
-    172 => b1 >= 16 && b1 <= 31,
-    192 => b1 == 168,
-    100 => b1 >= 64 && b1 <= 127,
-    198 => b1 == 18 || b1 == 19,
-    _ => false,
-  };
+  static bool _isPrivateIpv4Bytes(Uint8List b, int o) =>
+      switch ((b[o], b[o + 1])) {
+        (0 || 10 || 127 || >= 224, _) => true,
+        (169, 254) => true,
+        (172, >= 16 && <= 31) => true,
+        (192, 168) => true,
+        (100, >= 64 && <= 127) => true,
+        (198, 18 || 19) => true,
+        _ => false,
+      };
 
   static bool _isPrivateIpv6Bytes(Uint8List b) {
     if (_isAllZero(b, 0, 15)) {

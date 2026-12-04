@@ -49,7 +49,7 @@ List<AuditFinding> classifyProbeFindings({
 bool _isGitHubPagesTarget({String? finalUrl, String? serverHeader}) {
   final headers = <String, String>{'server': ?serverHeader};
   final uri = finalUrl != null ? Uri.tryParse(finalUrl) : null;
-  return detectHostPlatform(headers, uri: uri) == HostPlatform.githubPages;
+  return detectHostPlatform(headers, uri: uri) == .githubPages;
 }
 
 void _addWrapperFindings(
@@ -60,9 +60,9 @@ void _addWrapperFindings(
   if (detectedIframeUrl == null) return;
   findings.add(
     AuditFinding(
-      id: FindingId.probeWrapperResolved,
-      severity: FindingSeverity.info,
-      owner: FindingOwner.app,
+      id: .probeWrapperResolved,
+      severity: .info,
+      owner: .app,
       title: followedIframe
           ? 'Resolved and probed embedded Flutter iframe'
           : 'Embedded iframe detected without top-level Flutter view',
@@ -90,9 +90,9 @@ void _addBootFindings({
   if (!flutterReady && (detectedIframeUrl == null || followedIframe)) {
     findings.add(
       const AuditFinding(
-        id: FindingId.probeFlutterBootTimeout,
-        severity: FindingSeverity.fail,
-        owner: FindingOwner.app,
+        id: .probeFlutterBootTimeout,
+        severity: .fail,
+        owner: .app,
         title: 'Flutter view did not mount before timeout',
         detail:
             'Neither <flutter-view>, <flt-glass-pane>, '
@@ -110,9 +110,9 @@ void _addBootFindings({
   if (coldBoot.consoleErrorCount > 0) {
     findings.add(
       AuditFinding(
-        id: FindingId.probeConsoleErrors,
-        severity: FindingSeverity.warn,
-        owner: FindingOwner.app,
+        id: .probeConsoleErrors,
+        severity: .warn,
+        owner: .app,
         title: 'Console errors during cold boot',
         detail:
             '${coldBoot.consoleErrorCount} console/uncaught error(s) '
@@ -126,9 +126,9 @@ void _addBootFindings({
   if (coldBoot.failedRequestCount > 0) {
     findings.add(
       AuditFinding(
-        id: FindingId.probeFailedRequests,
-        severity: FindingSeverity.warn,
-        owner: FindingOwner.app,
+        id: .probeFailedRequests,
+        severity: .warn,
+        owner: .app,
         title: 'Failed network requests during cold boot',
         detail:
             '${coldBoot.failedRequestCount} network request(s) failed '
@@ -153,9 +153,9 @@ void _addLongTaskOrSoftwareFinding(
         : '';
     findings.add(
       AuditFinding(
-        id: FindingId.probeSoftwareWebGl,
-        severity: FindingSeverity.info,
-        owner: FindingOwner.platform,
+        id: .probeSoftwareWebGl,
+        severity: .info,
+        owner: .platform,
         title: 'Software WebGL renderer active; long-task warnings suppressed',
         detail:
             'WebGL2 renderer "${runtime.webglRenderer}" is a software '
@@ -171,9 +171,9 @@ void _addLongTaskOrSoftwareFinding(
       coldBoot.maxLongTaskMs >= 200 || coldBoot.totalLongTaskMs >= 500;
   findings.add(
     AuditFinding(
-      id: FindingId.probeMainThreadLongTasks,
-      severity: severe ? FindingSeverity.warn : FindingSeverity.info,
-      owner: FindingOwner.app,
+      id: .probeMainThreadLongTasks,
+      severity: severe ? .warn : .info,
+      owner: .app,
       title: 'Main-thread long tasks (>50ms) during cold boot',
       detail:
           'Observed ${coldBoot.longTaskCount} long task(s) totaling '
@@ -194,9 +194,9 @@ void _addRuntimeAndNetworkFindings(
   if (runtime.renderer == 'skwasm' && !runtime.crossOriginIsolated) {
     findings.add(
       AuditFinding(
-        id: FindingId.probeSkwasmSingleThreaded,
-        severity: FindingSeverity.warn,
-        owner: isGitHubPages ? FindingOwner.platform : FindingOwner.app,
+        id: .probeSkwasmSingleThreaded,
+        severity: .warn,
+        owner: isGitHubPages ? .platform : .app,
         title: 'Skwasm running single-threaded (not crossOriginIsolated)',
         detail:
             'window.crossOriginIsolated is false; Skwasm cannot spawn '
@@ -232,9 +232,9 @@ void _addDuplicateNetworkFindings(
   if (fontDuplicates.isNotEmpty) {
     findings.add(
       AuditFinding(
-        id: FindingId.probeDuplicateFontFetches,
-        severity: FindingSeverity.warn,
-        owner: FindingOwner.app,
+        id: .probeDuplicateFontFetches,
+        severity: .warn,
+        owner: .app,
         title: 'Duplicate font fetches on cold boot',
         detail:
             '${fontDuplicates.length} font URL(s) fetched multiple times '
@@ -249,9 +249,9 @@ void _addDuplicateNetworkFindings(
   if (otherDuplicates.isNotEmpty) {
     findings.add(
       AuditFinding(
-        id: FindingId.probeDuplicateAssetFetches,
-        severity: FindingSeverity.warn,
-        owner: FindingOwner.app,
+        id: .probeDuplicateAssetFetches,
+        severity: .warn,
+        owner: .app,
         title: 'Duplicate static asset fetches on cold boot',
         detail:
             '${otherDuplicates.length} asset URL(s) fetched multiple times '
@@ -288,9 +288,9 @@ void _addLargeColdAssetFinding(
             'heavy non-critical assets past initial boot.';
   findings.add(
     AuditFinding(
-      id: FindingId.probeLargeNonCodeAssets,
-      severity: FindingSeverity.warn,
-      owner: FindingOwner.app,
+      id: .probeLargeNonCodeAssets,
+      severity: .warn,
+      owner: .app,
       title: 'Large non-code asset(s) fetched on cold boot',
       detail:
           '${offenders.length} non-code asset(s) transferred $totalBytes '
@@ -302,9 +302,7 @@ void _addLargeColdAssetFinding(
 }
 
 bool _isLargeNonCodeAsset(TopColdAsset asset) {
-  if (asset.category == 'engine' ||
-      asset.category == 'app_code' ||
-      asset.category == 'script') {
+  if (asset.category case 'engine' || 'app_code' || 'script') {
     return false;
   }
   if (asset.wireBytes >= _largeColdAssetMinBytes) return true;
@@ -333,9 +331,9 @@ void _addWarmReloadFindings(
   if (excessiveRevalidations) {
     findings.add(
       AuditFinding(
-        id: FindingId.probeExcessive304Revalidations,
-        severity: FindingSeverity.warn,
-        owner: FindingOwner.app,
+        id: .probeExcessive304Revalidations,
+        severity: .warn,
+        owner: .app,
         title: 'Excessive HTTP 304 revalidations on warm reload',
         detail:
             'Warm reload triggered ${warm.revalidated304Count} HTTP 304 '
@@ -355,9 +353,9 @@ void _addWarmReloadFindings(
   if (uncachedWarm) {
     findings.add(
       AuditFinding(
-        id: FindingId.probeUncachedWarmPayloads,
-        severity: FindingSeverity.warn,
-        owner: FindingOwner.app,
+        id: .probeUncachedWarmPayloads,
+        severity: .warn,
+        owner: .app,
         title: 'Warm reload re-downloaded core payloads over the network',
         detail:
             'Warm reload transferred ${warm.warmWireBytes} wire bytes vs. '
@@ -379,9 +377,9 @@ void _addWarmReloadFindings(
         : '';
     findings.add(
       AuditFinding(
-        id: FindingId.probeWarmCacheOk,
-        severity: FindingSeverity.ok,
-        owner: FindingOwner.app,
+        id: .probeWarmCacheOk,
+        severity: .ok,
+        owner: .app,
         title: 'Warm reload served assets efficiently from disk cache',
         detail:
             'Wire bytes dropped from ${warm.coldWireBytes} to '
@@ -401,9 +399,9 @@ void _addA11yTreeFindings(A11yProbeSummary a11y, List<AuditFinding> findings) {
         .join(', ');
     findings.add(
       AuditFinding(
-        id: FindingId.probeStutteredA11yLabels,
-        severity: FindingSeverity.warn,
-        owner: FindingOwner.app,
+        id: .probeStutteredA11yLabels,
+        severity: .warn,
+        owner: .app,
         title: 'Stuttered duplicate accessibility labels detected',
         detail:
             'Found ${a11y.stutteredLabels.length} duplicated label(s): '
@@ -419,9 +417,9 @@ void _addA11yTreeFindings(A11yProbeSummary a11y, List<AuditFinding> findings) {
     final sampleInputs = a11y.unlabeledInputs.take(4).join(', ');
     findings.add(
       AuditFinding(
-        id: FindingId.probeUnlabeledInputs,
-        severity: FindingSeverity.warn,
-        owner: FindingOwner.app,
+        id: .probeUnlabeledInputs,
+        severity: .warn,
+        owner: .app,
         title: 'Unlabeled input/textarea control(s) (WCAG 4.1.2)',
         detail:
             'Found ${a11y.unlabeledInputCount} editable control(s) missing '
@@ -438,9 +436,9 @@ void _addA11yTreeFindings(A11yProbeSummary a11y, List<AuditFinding> findings) {
   if (populatedTree && a11y.missingStructuralRoles.contains('heading')) {
     findings.add(
       AuditFinding(
-        id: FindingId.probeMissingHeadingRole,
-        severity: FindingSeverity.warn,
-        owner: FindingOwner.app,
+        id: .probeMissingHeadingRole,
+        severity: .warn,
+        owner: .app,
         title: 'Missing heading role in accessibility tree',
         detail:
             'Populated semantics tree (${a11y.domSemanticsNodeCount} DOM / '
@@ -458,9 +456,9 @@ void _addA11yTreeFindings(A11yProbeSummary a11y, List<AuditFinding> findings) {
   if (a11y.hasRootWrappingMenubar) {
     findings.add(
       const AuditFinding(
-        id: FindingId.probeRootWrappingMenubar,
-        severity: FindingSeverity.warn,
-        owner: FindingOwner.app,
+        id: .probeRootWrappingMenubar,
+        severity: .warn,
+        owner: .app,
         title: 'Root-wrapping role="menubar" encloses page content',
         detail:
             'A top-level role="menubar" container wraps primary page '
@@ -492,9 +490,9 @@ void _addUnlabeledInteractiveFinding(
   );
   findings.add(
     AuditFinding(
-      id: FindingId.probeUnlabeledInteractive,
-      severity: FindingSeverity.warn,
-      owner: FindingOwner.app,
+      id: .probeUnlabeledInteractive,
+      severity: .warn,
+      owner: .app,
       title: 'Unlabeled focusable interactive control(s) (WCAG 4.1.2)',
       detail:
           'Found ${a11y.unlabeledInteractiveCount} focusable interactive '
@@ -524,9 +522,9 @@ void _addSmallHitTargetFinding(
       : '';
   findings.add(
     AuditFinding(
-      id: FindingId.probeSmallHitTarget,
-      severity: FindingSeverity.warn,
-      owner: FindingOwner.app,
+      id: .probeSmallHitTarget,
+      severity: .warn,
+      owner: .app,
       title: 'Focusable target(s) smaller than 24x24px (WCAG 2.5.8)',
       detail:
           'Found ${a11y.smallHitTargetCount} focusable control(s) below '
@@ -547,9 +545,9 @@ void _addImeAndKeyboardFindings(
     final sample = a11y.offscreenImeInputs.first;
     findings.add(
       AuditFinding(
-        id: FindingId.probeOffscreenImeTrap,
-        severity: FindingSeverity.warn,
-        owner: FindingOwner.app,
+        id: .probeOffscreenImeTrap,
+        severity: .warn,
+        owner: .app,
         title: 'Off-screen <flt-text-editing-host> IME trap detected',
         detail:
             '${a11y.offscreenImeInputs.length} editing input(s) inside '
@@ -566,9 +564,9 @@ void _addImeAndKeyboardFindings(
   if (a11y.keyboardTrapDetected) {
     findings.add(
       AuditFinding(
-        id: FindingId.probeKeyboardFocusTrap,
-        severity: FindingSeverity.fail,
-        owner: FindingOwner.app,
+        id: .probeKeyboardFocusTrap,
+        severity: .fail,
+        owner: .app,
         title: 'Keyboard focus trap detected (WCAG 2.1.2)',
         detail:
             'Repeated Tab, Shift+Tab, and Escape key presses could not '
@@ -583,9 +581,9 @@ void _addImeAndKeyboardFindings(
   if (a11y.silentReparentBlurCount > 0) {
     findings.add(
       AuditFinding(
-        id: FindingId.probeSilentReparentBlur,
-        severity: FindingSeverity.warn,
-        owner: FindingOwner.platform,
+        id: .probeSilentReparentBlur,
+        severity: .warn,
+        owner: .platform,
         title: 'Silent DOM reparenting focus loss (WCAG 2.4.3)',
         detail:
             'Detected ${a11y.silentReparentBlurCount} silent focus drop(s) '
@@ -614,9 +612,9 @@ void _addA11yFocusFindings(
     if (a11y.focusContrastSamples.isNotEmpty) {
       findings.add(
         AuditFinding(
-          id: FindingId.probeFocusSamplingSkipped,
-          severity: FindingSeverity.info,
-          owner: FindingOwner.app,
+          id: .probeFocusSamplingSkipped,
+          severity: .info,
+          owner: .app,
           title: 'Focus contrast sampling skipped for all sampled controls',
           detail:
               '${a11y.focusContrastSamples.length} focusable control(s) '
@@ -644,9 +642,9 @@ void _addA11yFocusFindings(
           ..sort();
     findings.add(
       AuditFinding(
-        id: FindingId.probeM3FocusContrastCeiling,
-        severity: FindingSeverity.warn,
-        owner: FindingOwner.platform,
+        id: .probeM3FocusContrastCeiling,
+        severity: .warn,
+        owner: .platform,
         title:
             'Material 3 default 0.10-alpha focus contrast ceiling '
             '(<= 1.35:1, WCAG 1.4.11)',
@@ -680,9 +678,9 @@ void _addA11yFocusFindings(
     );
     findings.add(
       AuditFinding(
-        id: FindingId.probeFocusContrastLow,
-        severity: FindingSeverity.warn,
-        owner: FindingOwner.app,
+        id: .probeFocusContrastLow,
+        severity: .warn,
+        owner: .app,
         title: hasImperceptible
             ? 'Missing or imperceptible keyboard focus indicator '
                   '(WCAG 2.4.7 / 1.4.11)'
@@ -700,9 +698,9 @@ void _addA11yFocusFindings(
   if (m3Capped.isEmpty && otherLow.isEmpty) {
     findings.add(
       AuditFinding(
-        id: FindingId.probeFocusContrastOk,
-        severity: FindingSeverity.ok,
-        owner: FindingOwner.app,
+        id: .probeFocusContrastOk,
+        severity: .ok,
+        owner: .app,
         title: 'Sampled controls pass WCAG 1.4.11 focus contrast',
         detail:
             'All ${measured.length} measured focusable control(s) achieved '
@@ -805,12 +803,10 @@ List<String> findDuplicateAssetUrls(List<CdpNetworkRecord> requests) {
     final normalized = _normalizeAssetUrl(rec.url);
     counts[normalized] = (counts[normalized] ?? 0) + 1;
   }
-  final duplicates =
-      counts.entries
-          .where((MapEntry<String, int> e) => e.value >= 2)
-          .map((MapEntry<String, int> e) => e.key)
-          .toList()
-        ..sort();
+  final duplicates = <String>[
+    for (final MapEntry(:key, :value) in counts.entries)
+      if (value >= 2) key,
+  ]..sort();
   return duplicates;
 }
 

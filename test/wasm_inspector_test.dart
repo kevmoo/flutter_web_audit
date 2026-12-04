@@ -46,24 +46,24 @@ void main() {
 
       expect(result.valid, isTrue);
       expect(result.totalBytes, bytes.length);
-      expect(result.sectionBytes['Type'], 1);
-      expect(result.sectionBytes['Import'], 1);
-      expect(result.sectionBytes['Function'], 1);
-      expect(result.sectionBytes['Table'], 1);
-      expect(result.sectionBytes['Memory'], 1);
-      expect(result.sectionBytes['Tag'], 1);
-      expect(result.sectionBytes['Global'], 1);
-      expect(result.sectionBytes['Export'], 1);
-      expect(result.sectionBytes['Start'], 1);
-      expect(result.sectionBytes['Element'], 1);
-      expect(result.sectionBytes['DataCount'], 1);
-      expect(result.sectionBytes['Code'], 4);
-      expect(result.sectionBytes['Data'], 1);
-      expect(result.sectionBytes['Custom(name)'], 9);
+      expect(result.sectionBytes, containsPair('Type', 1));
+      expect(result.sectionBytes, containsPair('Import', 1));
+      expect(result.sectionBytes, containsPair('Function', 1));
+      expect(result.sectionBytes, containsPair('Table', 1));
+      expect(result.sectionBytes, containsPair('Memory', 1));
+      expect(result.sectionBytes, containsPair('Tag', 1));
+      expect(result.sectionBytes, containsPair('Global', 1));
+      expect(result.sectionBytes, containsPair('Export', 1));
+      expect(result.sectionBytes, containsPair('Start', 1));
+      expect(result.sectionBytes, containsPair('Element', 1));
+      expect(result.sectionBytes, containsPair('DataCount', 1));
+      expect(result.sectionBytes, containsPair('Code', 4));
+      expect(result.sectionBytes, containsPair('Data', 1));
+      expect(result.sectionBytes, containsPair('Custom(name)', 9));
       expect(result.unstrippedNameSectionBytes, 9);
-      expect(result.sectionBytes['Custom(sourceMappingURL)'], 36);
+      expect(result.sectionBytes, containsPair('Custom(sourceMappingURL)', 36));
       expect(result.sourceMappingUrl, 'main.dart.wasm.map');
-      expect(result.sectionBytes['Custom(producers)'], 11);
+      expect(result.sectionBytes, containsPair('Custom(producers)', 11));
     });
 
     test('aggregates unsafe and excess custom section names into '
@@ -75,10 +75,13 @@ void main() {
       final result = WasmInspector.inspect(_buildModule(sections));
 
       expect(result.valid, isTrue);
-      expect(result.sectionBytes['Custom(custom_0)'], isNotNull);
-      expect(result.sectionBytes['Custom(custom_7)'], isNotNull);
-      expect(result.sectionBytes.containsKey('Custom(custom_8)'), isFalse);
-      expect(result.sectionBytes['Custom(other)'], greaterThan(0));
+      expect(result.sectionBytes, containsPair('Custom(custom_0)', isNotNull));
+      expect(result.sectionBytes, containsPair('Custom(custom_7)', isNotNull));
+      expect(result.sectionBytes, isNot(contains('Custom(custom_8)')));
+      expect(
+        result.sectionBytes,
+        containsPair('Custom(other)', greaterThan(0)),
+      );
     });
 
     test('handles non-zero-offset Uint8List views safely', () {
@@ -283,7 +286,7 @@ void main() {
         svgDirect.length + 'M10 10 L20 20 C30 30 40 40 50 50 Z'.length,
       );
       expect(bloat.grammarClusterCount, 3);
-      expect(bloat.topSamples.length, 5);
+      expect(bloat.topSamples, hasLength(5));
       expect(bloat.topSamples.first, startsWith('[base64 4200B]'));
       expect(bloat.topSamples[1], startsWith('[base64/ttf 4108B]'));
       expect(bloat.topSamples[2], startsWith('[base64/ttf 4096B]'));
@@ -308,7 +311,7 @@ void main() {
 
       final result = WasmInspector.inspect(bytes);
       expect(result.valid, isTrue);
-      expect(result.sectionBytes['Custom(name)'], 9);
+      expect(result.sectionBytes, containsPair('Custom(name)', 9));
       expect(result.unstrippedNameSectionBytes, 0);
       expect(result.stringBloat.base64BlobCount, 0);
       expect(result.stringBloat.embeddedTtfCount, 0);
@@ -599,27 +602,30 @@ void main() {
       expect(first, second);
 
       final decoded = jsonDecode(first) as Map<String, Object?>;
-      expect(decoded['valid'], isTrue);
-      expect(decoded['total_bytes'], bytes.length);
-      expect(decoded.containsKey('error'), isFalse);
-      expect(decoded['uses_js_string_builtins'], isTrue);
-      expect(decoded['uses_js_tag_exception_handling'], isTrue);
-      expect(decoded['unstripped_name_section_bytes'], 7);
-      expect(decoded['source_mapping_url'], 'main.wasm.map');
+      expect(decoded, containsPair('valid', isTrue));
+      expect(decoded, containsPair('total_bytes', bytes.length));
+      expect(decoded, isNot(contains('error')));
+      expect(decoded, containsPair('uses_js_string_builtins', isTrue));
+      expect(decoded, containsPair('uses_js_tag_exception_handling', isTrue));
+      expect(decoded, containsPair('unstripped_name_section_bytes', 7));
+      expect(decoded, containsPair('source_mapping_url', 'main.wasm.map'));
       final bloat = decoded['string_bloat']! as Map<String, Object?>;
-      expect(bloat['imported_string_count'], 1);
-      expect(bloat['svg_path_count'], 1);
-      expect(bloat['top_samples'], <String>['[svg 19B] M0 0 L10 10 L20 0 Z']);
+      expect(bloat, containsPair('imported_string_count', 1));
+      expect(bloat, containsPair('svg_path_count', 1));
+      expect(
+        bloat,
+        containsPair('top_samples', <String>['[svg 19B] M0 0 L10 10 L20 0 Z']),
+      );
     });
 
     test('includes error key on invalid result JSON', () {
       final decoded = jsonDecode(
         jsonEncode(WasmInspector.inspect(Uint8List(2)).toJson()),
       ) as Map<String, Object?>;
-      expect(decoded['valid'], isFalse);
-      expect(decoded['total_bytes'], 2);
-      expect(decoded['error'], isA<String>());
-      expect(decoded.containsKey('source_mapping_url'), isFalse);
+      expect(decoded, containsPair('valid', isFalse));
+      expect(decoded, containsPair('total_bytes', 2));
+      expect(decoded, containsPair('error', isA<String>()));
+      expect(decoded, isNot(contains('source_mapping_url')));
     });
   });
 

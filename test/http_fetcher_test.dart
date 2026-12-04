@@ -419,7 +419,7 @@ void _registerLiveLoopbackTests() {
           maxPrefixBytes: 256,
         );
         expect(capturedRange, 'bytes=0-255');
-        expect(prefix.bodyBytes.length, 256);
+        expect(prefix.bodyBytes, hasLength(256));
         expect(prefix.body, contains('file:///Users/dev/app.dart'));
 
         await expectLater(
@@ -427,7 +427,7 @@ void _registerLiveLoopbackTests() {
             Uri.parse('http://127.0.0.1:${server.port}/big.map'),
             maxPrefixBytes: 0,
           ),
-          throwsA(isA<RangeError>()),
+          throwsRangeError,
         );
       },
     );
@@ -459,7 +459,7 @@ void _registerLiveLoopbackTests() {
           Uri.parse('http://127.0.0.1:${server.port}/forced-gzip.map'),
           maxPrefixBytes: 128,
         );
-        expect(prefix.bodyBytes.length, 128);
+        expect(prefix.bodyBytes, hasLength(128));
         expect(prefix.body, contains('file:///Users/dev/secret.dart'));
       },
     );

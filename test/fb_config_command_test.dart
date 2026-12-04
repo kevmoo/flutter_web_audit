@@ -33,14 +33,17 @@ void main() {
     final config = jsonDecode(file.readAsStringSync()) as Map<String, Object?>;
     final hosting = config['hosting']! as Map<String, Object?>;
 
-    expect(hosting['public'], 'build/web');
+    expect(hosting, containsPair('public', 'build/web'));
     expect(
-      hosting['predeploy'],
-      contains('flutter build web --wasm --web-content-hash'),
+      hosting,
+      containsPair(
+        'predeploy',
+        contains('flutter build web --wasm --web-content-hash'),
+      ),
     );
 
     final headers = hosting['headers']! as List<Object?>;
-    expect(headers.length, 5);
+    expect(headers, hasLength(5));
 
     final expectedRules = <(String, String)>[
       ('**', 'max-age=0, must-revalidate'),
@@ -55,9 +58,9 @@ void main() {
 
     for (var i = 0; i < expectedRules.length; i++) {
       final rule = headers[i] as Map<String, Object?>;
-      expect(rule['source'], expectedRules[i].$1);
+      expect(rule, containsPair('source', expectedRules[i].$1));
       final h = rule['headers']! as List<Object?>;
-      expect((h[0] as Map<String, Object?>)['value'], expectedRules[i].$2);
+      expect(h[0], containsPair('value', expectedRules[i].$2));
     }
   });
 
@@ -133,7 +136,7 @@ void main() {
     final config = jsonDecode(rawJson) as Map<String, Object?>;
     final hosting = config['hosting']! as Map<String, Object?>;
     final headers = hosting['headers']! as List<Object?>;
-    expect(headers.length, 5);
+    expect(headers, hasLength(5));
   });
 
   test(
@@ -181,12 +184,15 @@ void main() {
       ) as Map<String, Object?>;
       final hosting = config['hosting']! as Map<String, Object?>;
 
-      expect(hosting['public'], 'custom/dir'); // Preserved
+      expect(hosting, containsPair('public', 'custom/dir')); // Preserved
       final rewrites = hosting['rewrites']! as List<Object?>;
       expect(rewrites, isNotEmpty);
       expect(
-        (rewrites[0] as Map<String, Object?>)['source'],
-        '!(/assets/**|/canvaskit/**|/icons/**|/main.dart.*)',
+        rewrites[0],
+        containsPair(
+          'source',
+          '!(/assets/**|/canvaskit/**|/icons/**|/main.dart.*)',
+        ),
       );
 
       final predeploy = hosting['predeploy']! as List<Object?>;

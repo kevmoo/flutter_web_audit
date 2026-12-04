@@ -4,54 +4,6 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:test/test.dart';
 
-http.Client _mockSite({
-  String indexCacheControl = 'max-age=0, must-revalidate',
-  String? indexCdnCacheControl,
-  String? indexSurrogateControl,
-  String bootstrapCacheControl = 'max-age=0, must-revalidate',
-  String mainJsCacheControl = 'public, max-age=31536000, immutable',
-}) => MockClient((http.Request request) async {
-  final path = request.url.path;
-  if (path == '/index.html' || path == '/') {
-    final status = request.headers['if-none-match'] == '"v1"' ? 304 : 200;
-    return http.Response(
-      status == 304 ? '' : '<html></html>',
-      status,
-      headers: <String, String>{
-        'cache-control': indexCacheControl,
-        'cdn-cache-control': ?indexCdnCacheControl,
-        'surrogate-control': ?indexSurrogateControl,
-        'etag': '"v1"',
-      },
-    );
-  }
-  if (path == '/flutter_bootstrap.js') {
-    return http.Response(
-      '_flutter.buildConfig = {"mainJsPath":"main.dart.10579154.js"};',
-      200,
-      headers: <String, String>{
-        'cache-control': bootstrapCacheControl,
-        'content-type': 'text/javascript',
-      },
-    );
-  }
-  if (path == '/main.dart.10579154.js') {
-    return http.Response(
-      'console.log("app");',
-      200,
-      headers: <String, String>{
-        'cache-control': mainJsCacheControl,
-        'content-type': 'application/javascript',
-      },
-    );
-  }
-  return http.Response(
-    'Not Found',
-    404,
-    headers: <String, String>{'cache-control': 'max-age=0, must-revalidate'},
-  );
-});
-
 void main() {
   group('CacheDirectives.parse unit tests (G-01)', () {
     test('parses directives case-insensitively with numeric values', () {
@@ -75,7 +27,7 @@ void main() {
         'immutable',
       );
       expect(d.privateDirective, isTrue);
-      expect(d.raw['private'], 'Set-Cookie, no-store, max-age=0');
+      expect(d.raw, containsPair('private', 'Set-Cookie, no-store, max-age=0'));
       expect(d.noStore, isFalse);
       expect(d.maxAge, 31536000);
       expect(d.immutable, isTrue);
@@ -195,3 +147,51 @@ void main() {
     );
   });
 }
+
+http.Client _mockSite({
+  String indexCacheControl = 'max-age=0, must-revalidate',
+  String? indexCdnCacheControl,
+  String? indexSurrogateControl,
+  String bootstrapCacheControl = 'max-age=0, must-revalidate',
+  String mainJsCacheControl = 'public, max-age=31536000, immutable',
+}) => MockClient((http.Request request) async {
+  final path = request.url.path;
+  if (path == '/index.html' || path == '/') {
+    final status = request.headers['if-none-match'] == '"v1"' ? 304 : 200;
+    return http.Response(
+      status == 304 ? '' : '<html></html>',
+      status,
+      headers: <String, String>{
+        'cache-control': indexCacheControl,
+        'cdn-cache-control': ?indexCdnCacheControl,
+        'surrogate-control': ?indexSurrogateControl,
+        'etag': '"v1"',
+      },
+    );
+  }
+  if (path == '/flutter_bootstrap.js') {
+    return http.Response(
+      '_flutter.buildConfig = {"mainJsPath":"main.dart.10579154.js"};',
+      200,
+      headers: <String, String>{
+        'cache-control': bootstrapCacheControl,
+        'content-type': 'text/javascript',
+      },
+    );
+  }
+  if (path == '/main.dart.10579154.js') {
+    return http.Response(
+      'console.log("app");',
+      200,
+      headers: <String, String>{
+        'cache-control': mainJsCacheControl,
+        'content-type': 'application/javascript',
+      },
+    );
+  }
+  return http.Response(
+    'Not Found',
+    404,
+    headers: <String, String>{'cache-control': 'max-age=0, must-revalidate'},
+  );
+});

@@ -11,8 +11,10 @@ void main() {
 
       final hosting = root['hosting']! as Map<String, Object?>;
       expect(
-        hosting['predeploy'],
-        equals(<String>['flutter build web --wasm --web-content-hash']),
+        hosting,
+        containsPair('predeploy', <String>[
+          'flutter build web --wasm --web-content-hash',
+        ]),
       );
     });
 
@@ -23,8 +25,10 @@ void main() {
 
       final hosting = root['hosting']! as Map<String, Object?>;
       expect(
-        hosting['predeploy'],
-        equals(<String>['flutter build web --web-content-hash']),
+        hosting,
+        containsPair('predeploy', <String>[
+          'flutter build web --web-content-hash',
+        ]),
       );
     });
 
@@ -40,8 +44,10 @@ void main() {
 
       final hosting = root['hosting']! as Map<String, Object?>;
       expect(
-        hosting['predeploy'],
-        equals(<String>['flutter build web --wasm --web-content-hash']),
+        hosting,
+        containsPair('predeploy', <String>[
+          'flutter build web --wasm --web-content-hash',
+        ]),
       );
     });
 
@@ -57,8 +63,8 @@ void main() {
 
       final hosting = root['hosting']! as Map<String, Object?>;
       expect(
-        hosting['predeploy'],
-        equals(<String>[
+        hosting,
+        containsPair('predeploy', <String>[
           'flutter build web --release --wasm --web-content-hash',
         ]),
       );
@@ -81,7 +87,7 @@ void main() {
       FirebaseConfig.applyUpdates(root);
 
       final hosting = root['hosting']! as Map<String, Object?>;
-      expect(hosting['predeploy'], equals(<String>[expectedCmd]));
+      expect(hosting, containsPair('predeploy', <String>[expectedCmd]));
     });
   });
 }

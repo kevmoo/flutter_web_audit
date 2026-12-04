@@ -34,9 +34,9 @@ final class const AuditReport({
     ];
   }
 
-  bool get hasFailures => hasFindingSeverity(findings, FindingSeverity.fail);
+  bool get hasFailures => hasFindingSeverity(findings, .fail);
 
-  bool get hasWarnings => hasFindingSeverity(findings, FindingSeverity.warn);
+  bool get hasWarnings => hasFindingSeverity(findings, .warn);
 
   Map<String, Object?> toJson() {
     final allFindings = findings;

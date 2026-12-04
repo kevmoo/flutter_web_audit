@@ -239,16 +239,17 @@ WarmReloadMetrics _buildWarmReloadMetrics({
   var uncached = 0;
 
   for (final r in requests) {
-    if (r.fromServiceWorker) {
-      fromSw++;
-    } else if (r.fromMemoryCache) {
-      fromMemory++;
-    } else if (r.fromDiskCache) {
-      fromDisk++;
-    } else if (r.status == 304) {
-      reval304++;
-    } else if (r.status == 200) {
-      uncached++;
+    switch (r) {
+      case CdpNetworkRecord(fromServiceWorker: true):
+        fromSw++;
+      case CdpNetworkRecord(fromMemoryCache: true):
+        fromMemory++;
+      case CdpNetworkRecord(fromDiskCache: true):
+        fromDisk++;
+      case CdpNetworkRecord(status: 304):
+        reval304++;
+      case CdpNetworkRecord(status: 200):
+        uncached++;
     }
   }
 

@@ -334,15 +334,15 @@ bool hasFindingSeverity(
 
 /// Builds the standard JSON `summary` map for [findings].
 Map<String, int> buildFindingsSummary(List<AuditFinding> findings) {
-  final app = _countActionableByOwner(findings, FindingOwner.app);
-  final platform = _countActionableByOwner(findings, FindingOwner.platform);
+  final app = _countActionableByOwner(findings, .app);
+  final platform = _countActionableByOwner(findings, .platform);
   return <String, int>{
     'total_findings': findings.length,
     'actionable_findings': app + platform,
-    'fail': _countSeverity(findings, FindingSeverity.fail),
-    'warn': _countSeverity(findings, FindingSeverity.warn),
-    'info': _countSeverity(findings, FindingSeverity.info),
-    'ok': _countSeverity(findings, FindingSeverity.ok),
+    'fail': _countSeverity(findings, .fail),
+    'warn': _countSeverity(findings, .warn),
+    'info': _countSeverity(findings, .info),
+    'ok': _countSeverity(findings, .ok),
     'app_findings': app,
     'platform_findings': platform,
   };
@@ -353,8 +353,5 @@ int _countSeverity(List<AuditFinding> findings, FindingSeverity severity) =>
 
 int _countActionableByOwner(List<AuditFinding> findings, FindingOwner owner) =>
     findings
-        .where(
-          (AuditFinding f) =>
-              f.owner == owner && f.severity != FindingSeverity.ok,
-        )
+        .where((AuditFinding f) => f.owner == owner && f.severity != .ok)
         .length;

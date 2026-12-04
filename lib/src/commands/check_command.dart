@@ -41,16 +41,15 @@ final class CheckCommand extends Command<void> {
     final verbose = globalResults?['verbose'] as bool? ?? false;
     final platformName = argResults!['platform'] as String? ?? 'auto';
     final requireWasm = argResults!['wasm'] as bool? ?? true;
-    final platform = switch (platformName) {
-      'firebase' => HostPlatform.firebase,
-      'github-pages' => HostPlatform.githubPages,
-      'generic' => HostPlatform.generic,
-      _ => HostPlatform.auto,
-    };
     await UrlChecker.checkUrl(
       targetUrl,
       verbose: verbose,
-      platform: platform,
+      platform: switch (platformName) {
+        'firebase' => .firebase,
+        'github-pages' => .githubPages,
+        'generic' => .generic,
+        _ => .auto,
+      },
       requireWasm: requireWasm,
     );
   }

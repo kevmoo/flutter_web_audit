@@ -4,6 +4,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:test/test.dart';
 
+import 'src/finding_matchers.dart';
+
 void main() {
   group('Phase 2 (G-03 – G-08): Universal Browser Runtime & Asset Graph '
       'Checks', () {
@@ -88,13 +90,14 @@ void _registerG03HashedManifestTests() {
       minCompressionBytes: 100000,
     ).analyze();
     expect(
-      badReport.findings.any(
-        (CheckFinding f) =>
-            f.ruleId == FindingId.hashedManifestCacheHeader &&
-            f.path == 'assets/AssetManifest.bin.a1b2c3d4.json' &&
-            f.severity == Severity.fail,
+      badReport.findings,
+      contains(
+        isCheckFinding(
+          ruleId: .hashedManifestCacheHeader,
+          path: 'assets/AssetManifest.bin.a1b2c3d4.json',
+          severity: .fail,
+        ),
       ),
-      isTrue,
     );
 
     final goodReport = await UrlChecker(
@@ -105,13 +108,14 @@ void _registerG03HashedManifestTests() {
       minCompressionBytes: 100000,
     ).analyze();
     expect(
-      goodReport.findings.any(
-        (CheckFinding f) =>
-            f.ruleId == FindingId.hashedManifestCacheHeader &&
-            f.path == 'assets/AssetManifest.bin.a1b2c3d4.json' &&
-            f.severity == Severity.ok,
+      goodReport.findings,
+      contains(
+        isCheckFinding(
+          ruleId: .hashedManifestCacheHeader,
+          path: 'assets/AssetManifest.bin.a1b2c3d4.json',
+          severity: .ok,
+        ),
       ),
-      isTrue,
     );
   });
 }
@@ -176,13 +180,14 @@ void _registerG03UnhashedManifestTests() {
       minCompressionBytes: 100000,
     ).analyze();
     expect(
-      report.findings.any(
-        (CheckFinding f) =>
-            f.ruleId == FindingId.mutableAssetCacheHeader &&
-            f.path == 'assets/AssetManifest.bin.json' &&
-            f.severity == Severity.fail,
+      report.findings,
+      contains(
+        isCheckFinding(
+          ruleId: .mutableAssetCacheHeader,
+          path: 'assets/AssetManifest.bin.json',
+          severity: .fail,
+        ),
       ),
-      isTrue,
     );
 
     final cdnCachedManifestClient = MockClient((http.Request request) async {
@@ -243,13 +248,14 @@ void _registerG03UnhashedManifestTests() {
       minCompressionBytes: 100000,
     ).analyze();
     expect(
-      cdnReport.findings.any(
-        (CheckFinding f) =>
-            f.ruleId == FindingId.mutableAssetCacheHeader &&
-            f.path == 'assets/AssetManifest.bin.json' &&
-            f.severity == Severity.fail,
+      cdnReport.findings,
+      contains(
+        isCheckFinding(
+          ruleId: .mutableAssetCacheHeader,
+          path: 'assets/AssetManifest.bin.json',
+          severity: .fail,
+        ),
       ),
-      isTrue,
     );
   });
 }
@@ -322,19 +328,12 @@ void _registerG04MimeTests() {
     ).analyze();
     expect(badReport.hasFailures, isTrue);
     expect(
-      badReport.findings.any(
-        (CheckFinding f) =>
-            f.ruleId == FindingId.wasmMimeType && f.severity == Severity.fail,
-      ),
-      isTrue,
+      badReport.findings,
+      contains(isCheckFinding(ruleId: .wasmMimeType, severity: .fail)),
     );
     expect(
-      badReport.findings.any(
-        (CheckFinding f) =>
-            f.ruleId == FindingId.javascriptMimeType &&
-            f.severity == Severity.fail,
-      ),
-      isTrue,
+      badReport.findings,
+      contains(isCheckFinding(ruleId: .javascriptMimeType, severity: .fail)),
     );
 
     final goodReport = await UrlChecker(
@@ -346,13 +345,16 @@ void _registerG04MimeTests() {
       minCompressionBytes: 100000,
     ).analyze();
     expect(
-      goodReport.findings.any(
-        (CheckFinding f) =>
-            (f.ruleId == FindingId.wasmMimeType ||
-                f.ruleId == FindingId.javascriptMimeType) &&
-            f.severity == Severity.fail,
+      goodReport.findings,
+      isNot(
+        contains(
+          isCheckFinding(severity: .fail).having(
+            (CheckFinding f) => f.ruleId,
+            'ruleId',
+            isIn(const <FindingId>{.wasmMimeType, .javascriptMimeType}),
+          ),
+        ),
       ),
-      isFalse,
     );
   });
 }
@@ -414,12 +416,8 @@ void _registerG05CompressionTests() {
         client: buildClient(),
       ).analyze();
       expect(
-        missingCompression.findings.any(
-          (CheckFinding f) =>
-              f.ruleId == FindingId.payloadCompression &&
-              f.severity == Severity.warn,
-        ),
-        isTrue,
+        missingCompression.findings,
+        contains(isCheckFinding(ruleId: .payloadCompression, severity: .warn)),
       );
 
       final missingVary = await UrlChecker(
@@ -427,12 +425,8 @@ void _registerG05CompressionTests() {
         client: buildClient(contentEncoding: 'br'),
       ).analyze();
       expect(
-        missingVary.findings.any(
-          (CheckFinding f) =>
-              f.ruleId == FindingId.varyAcceptEncoding &&
-              f.severity == Severity.warn,
-        ),
-        isTrue,
+        missingVary.findings,
+        contains(isCheckFinding(ruleId: .varyAcceptEncoding, severity: .warn)),
       );
 
       final goodCompression = await UrlChecker(
@@ -440,13 +434,16 @@ void _registerG05CompressionTests() {
         client: buildClient(contentEncoding: 'br', vary: 'Accept-Encoding'),
       ).analyze();
       expect(
-        goodCompression.findings.any(
-          (CheckFinding f) =>
-              (f.ruleId == FindingId.payloadCompression ||
-                  f.ruleId == FindingId.varyAcceptEncoding) &&
-              f.severity == Severity.warn,
+        goodCompression.findings,
+        isNot(
+          contains(
+            isCheckFinding(severity: .warn).having(
+              (CheckFinding f) => f.ruleId,
+              'ruleId',
+              isIn(const <FindingId>{.payloadCompression, .varyAcceptEncoding}),
+            ),
+          ),
         ),
-        isFalse,
       );
     },
   );
@@ -513,12 +510,10 @@ void _registerG06RevalidationTests() {
       minCompressionBytes: 100000,
     ).analyze();
     expect(
-      status200OnIfNoneMatch.findings.any(
-        (CheckFinding f) =>
-            f.ruleId == FindingId.conditionalRevalidation304 &&
-            f.severity == Severity.warn,
+      status200OnIfNoneMatch.findings,
+      contains(
+        isCheckFinding(ruleId: .conditionalRevalidation304, severity: .warn),
       ),
-      isTrue,
     );
 
     final status304OnIfNoneMatch = await UrlChecker(
@@ -527,12 +522,10 @@ void _registerG06RevalidationTests() {
       minCompressionBytes: 100000,
     ).analyze();
     expect(
-      status304OnIfNoneMatch.findings.any(
-        (CheckFinding f) =>
-            f.ruleId == FindingId.conditionalRevalidation304 &&
-            f.severity == Severity.ok,
+      status304OnIfNoneMatch.findings,
+      contains(
+        isCheckFinding(ruleId: .conditionalRevalidation304, severity: .ok),
       ),
-      isTrue,
     );
   });
 }
@@ -593,12 +586,8 @@ void _registerG07SpaPoisoningTests() {
     ).analyze();
     expect(report.hasFailures, isTrue);
     expect(
-      report.findings.any(
-        (CheckFinding f) =>
-            f.ruleId == FindingId.spaRewritePoisoning &&
-            f.severity == Severity.fail,
-      ),
-      isTrue,
+      report.findings,
+      contains(isCheckFinding(ruleId: .spaRewritePoisoning, severity: .fail)),
     );
   });
 
@@ -637,43 +626,41 @@ void _registerG07SpaPoisoningTests() {
     ).analyze();
 
     expect(
-      report.findings.any(
-        (CheckFinding f) =>
-            f.ruleId == FindingId.spaRewritePoisoning &&
-            f.path == 'flutter_bootstrap.js' &&
-            f.severity == Severity.fail,
+      report.findings,
+      contains(
+        isCheckFinding(
+          ruleId: .spaRewritePoisoning,
+          path: 'flutter_bootstrap.js',
+          severity: .fail,
+        ),
       ),
-      isTrue,
       reason:
           'flutter_bootstrap.js returning 200 text/html must fail with '
           'F-05',
     );
     expect(
-      report.findings.any(
-        (CheckFinding f) => f.ruleId == FindingId.bootstrapCacheHeader,
-      ),
-      isFalse,
+      report.findings,
+      isNot(contains(isCheckFinding(ruleId: .bootstrapCacheHeader))),
       reason:
           'flutter_bootstrap.js returning 200 text/html must not be '
           'evaluated as F-02',
     );
     expect(
-      report.findings.any(
-        (CheckFinding f) =>
-            f.ruleId == FindingId.spaRewritePoisoning &&
-            f.path == 'assets/AssetManifest.bin.json' &&
-            f.severity == Severity.fail,
+      report.findings,
+      contains(
+        isCheckFinding(
+          ruleId: .spaRewritePoisoning,
+          path: 'assets/AssetManifest.bin.json',
+          severity: .fail,
+        ),
       ),
-      isTrue,
       reason:
           'assets/AssetManifest.bin.json returning 200 text/html must '
           'fail with F-05',
     );
     expect(
-      report.findings.any(
-        (CheckFinding f) => f.ruleId == FindingId.mutableAssetCacheHeader,
-      ),
-      isFalse,
+      report.findings,
+      isNot(contains(isCheckFinding(ruleId: .mutableAssetCacheHeader))),
       reason:
           'assets/AssetManifest.bin.json returning 200 text/html must '
           'not be evaluated as F-07',
@@ -745,27 +732,22 @@ void _registerG07SpaPoisoningTests() {
     ).analyze();
 
     expect(
-      report2.findings.any(
-        (CheckFinding f) =>
-            f.ruleId == FindingId.bootstrapCacheHeader &&
-            f.severity == Severity.ok,
-      ),
-      isTrue,
+      report2.findings,
+      contains(isCheckFinding(ruleId: .bootstrapCacheHeader, severity: .ok)),
     );
     expect(
-      report2.findings.any(
-        (CheckFinding f) =>
-            f.ruleId == FindingId.spaRewritePoisoning &&
-            f.path == 'assets/AssetManifest.bin.json' &&
-            f.severity == Severity.fail,
+      report2.findings,
+      contains(
+        isCheckFinding(
+          ruleId: .spaRewritePoisoning,
+          path: 'assets/AssetManifest.bin.json',
+          severity: .fail,
+        ),
       ),
-      isTrue,
     );
     expect(
-      report2.findings.any(
-        (CheckFinding f) => f.ruleId == FindingId.mutableAssetCacheHeader,
-      ),
-      isFalse,
+      report2.findings,
+      isNot(contains(isCheckFinding(ruleId: .mutableAssetCacheHeader))),
     );
   });
 }
@@ -822,12 +804,8 @@ void _registerG08NegativeCacheTests() {
     ).analyze();
     expect(badReport.hasFailures, isTrue);
     expect(
-      badReport.findings.any(
-        (CheckFinding f) =>
-            f.ruleId == FindingId.negativeCache404 &&
-            f.severity == Severity.fail,
-      ),
-      isTrue,
+      badReport.findings,
+      contains(isCheckFinding(ruleId: .negativeCache404, severity: .fail)),
     );
 
     final goodReport = await UrlChecker(
@@ -836,11 +814,8 @@ void _registerG08NegativeCacheTests() {
       minCompressionBytes: 100000,
     ).analyze();
     expect(
-      goodReport.findings.any(
-        (CheckFinding f) =>
-            f.ruleId == FindingId.negativeCache404 && f.severity == Severity.ok,
-      ),
-      isTrue,
+      goodReport.findings,
+      contains(isCheckFinding(ruleId: .negativeCache404, severity: .ok)),
     );
   });
 }
@@ -897,12 +872,19 @@ void _registerFirebaseFastlyTests() {
     ).analyze();
     expect(report.detectedPlatform, HostPlatform.firebase);
     expect(report.hasFailures, isFalse);
-    final f12 = report.findings.firstWhere(
-      (CheckFinding f) => f.ruleId == FindingId.firebaseFastlyCachePass,
+    expect(
+      report.findings,
+      contains(
+        isCheckFinding(
+          ruleId: .firebaseFastlyCachePass,
+          severity: .warn,
+          message: allOf(
+            contains('return(pass)'),
+            contains('max-age=0, must-revalidate'),
+          ),
+        ),
+      ),
     );
-    expect(f12.severity, Severity.warn);
-    expect(f12.message, contains('return(pass)'));
-    expect(f12.message, contains('max-age=0, must-revalidate'));
   });
 
   test(
@@ -957,10 +939,8 @@ void _registerFirebaseFastlyTests() {
       ).analyze();
       expect(report.detectedPlatform, HostPlatform.generic);
       expect(
-        report.findings.where(
-          (CheckFinding f) => f.ruleId == FindingId.firebaseFastlyCachePass,
-        ),
-        isEmpty,
+        report.findings,
+        isNot(contains(isCheckFinding(ruleId: .firebaseFastlyCachePass))),
       );
     },
   );
@@ -1017,13 +997,14 @@ void _registerMimeAndMissingHeaderTests() {
         minCompressionBytes: 100000,
       ).analyze();
       expect(
-        badJsReport.findings.any(
-          (CheckFinding f) =>
-              f.ruleId == FindingId.javascriptMimeType &&
-              f.path == 'main.dart.10579154.js' &&
-              f.severity == Severity.fail,
+        badJsReport.findings,
+        contains(
+          isCheckFinding(
+            ruleId: .javascriptMimeType,
+            path: 'main.dart.10579154.js',
+            severity: .fail,
+          ),
         ),
-        isTrue,
       );
     },
   );
@@ -1083,22 +1064,24 @@ void _registerMimeAndMissingHeaderTests() {
       minCompressionBytes: 100000,
     ).analyze();
     expect(
-      report.findings.any(
-        (CheckFinding f) =>
-            f.ruleId == FindingId.hashedAssetCacheHeader &&
-            f.path == 'main.dart.js' &&
-            f.severity == Severity.fail,
+      report.findings,
+      contains(
+        isCheckFinding(
+          ruleId: .hashedAssetCacheHeader,
+          path: 'main.dart.js',
+          severity: .fail,
+        ),
       ),
-      isTrue,
     );
     expect(
-      report.findings.any(
-        (CheckFinding f) =>
-            f.ruleId == FindingId.mutableAssetCacheHeader &&
-            f.path == 'assets/AssetManifest.bin.json' &&
-            f.severity == Severity.fail,
+      report.findings,
+      contains(
+        isCheckFinding(
+          ruleId: .mutableAssetCacheHeader,
+          path: 'assets/AssetManifest.bin.json',
+          severity: .fail,
+        ),
       ),
-      isTrue,
     );
   });
 }
@@ -1156,10 +1139,7 @@ void _registerSubpathAndPlatformTests() {
       minCompressionBytes: 100000,
     ).analyze();
     expect(report.hasFailures, isFalse);
-    expect(
-      requestedPaths.every((String p) => p.startsWith('/subapp/')),
-      isTrue,
-    );
+    expect(requestedPaths, everyElement(startsWith('/subapp/')));
   });
 
   test(

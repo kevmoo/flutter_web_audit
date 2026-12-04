@@ -8,6 +8,8 @@ import 'dart:typed_data';
 import 'package:flutter_web_audit/flutter_web_audit.dart';
 import 'package:test/test.dart';
 
+import 'src/finding_matchers.dart';
+
 void main() {
   group('StaticAuditor', () {
     late HttpServer server;
@@ -86,17 +88,15 @@ _flutter.buildConfig = {
       expect(report.sourceMaps, hasLength(1));
       expect(report.sourceMaps.single.reachable, isFalse);
       expect(
-        report.findings.where(
-          (AuditFinding f) => f.id == FindingId.publicSourceMaps,
-        ),
-        isEmpty,
+        report.findings,
+        isNot(contains(isAuditFinding(id: .publicSourceMaps))),
       );
 
       final jsonText = ReportFormatter.formatJson(report);
-      expect(utf8.encode(jsonText).length, lessThan(4096));
+      expect(utf8.encode(jsonText), hasLength(lessThan(4096)));
       final decoded = jsonDecode(jsonText) as Map<String, Object?>;
-      expect(decoded['needs_tier1_wrapper_resolution'], isFalse);
-      expect(decoded['caching_posture'], 'optimal');
+      expect(decoded, containsPair('needs_tier1_wrapper_resolution', isFalse));
+      expect(decoded, containsPair('caching_posture', 'optimal'));
 
       final markdown = ReportFormatter.formatMarkdown(report);
       expect(markdown, contains('- **Caching Posture**: `optimal`'));
@@ -141,33 +141,46 @@ _flutter.buildConfig = {
       addTearDown(auditor.close);
 
       final report = await auditor.audit('http://127.0.0.1:${server.port}/');
-      final byId = <FindingId, AuditFinding>{
-        for (final f in report.findings) f.id: f,
-      };
-      expect(byId[FindingId.unhashedContent]?.severity, FindingSeverity.info);
-      expect(byId[FindingId.missingCoopCoep]?.severity, FindingSeverity.warn);
       expect(
-        byId[FindingId.unstrippedWasmNameSection]?.severity,
-        FindingSeverity.warn,
+        report.findings,
+        contains(isAuditFinding(id: .unhashedContent, severity: .info)),
       );
       expect(
-        byId[FindingId.unstrippedWasmNameSection]?.owner,
-        FindingOwner.app,
+        report.findings,
+        contains(isAuditFinding(id: .missingCoopCoep, severity: .warn)),
       );
       expect(
-        byId[FindingId.unstrippedWasmNameSection]?.impactBytes,
-        greaterThan(0),
+        report.findings,
+        contains(
+          isAuditFinding(
+            id: .unstrippedWasmNameSection,
+            severity: .warn,
+            owner: .app,
+            impactBytes: greaterThan(0),
+          ),
+        ),
       );
       expect(
-        byId[FindingId.missingJsStringBuiltins]?.owner,
-        FindingOwner.platform,
+        report.findings,
+        contains(
+          isAuditFinding(id: .missingJsStringBuiltins, owner: .platform),
+        ),
       );
-      expect(byId[FindingId.wasmJsTagExceptions]?.owner, FindingOwner.platform);
-      expect(byId[FindingId.embeddedWasmFonts]?.severity, FindingSeverity.warn);
-      expect(byId[FindingId.publicSourceMaps]?.severity, FindingSeverity.warn);
       expect(
-        byId[FindingId.heavyEagerFontManifest]?.severity,
-        FindingSeverity.warn,
+        report.findings,
+        contains(isAuditFinding(id: .wasmJsTagExceptions, owner: .platform)),
+      );
+      expect(
+        report.findings,
+        contains(isAuditFinding(id: .embeddedWasmFonts, severity: .warn)),
+      );
+      expect(
+        report.findings,
+        contains(isAuditFinding(id: .publicSourceMaps, severity: .warn)),
+      );
+      expect(
+        report.findings,
+        contains(isAuditFinding(id: .heavyEagerFontManifest, severity: .warn)),
       );
       expect(report.fontAudit?.embeddedTtfCount, greaterThan(0));
       expect(report.hasFailures, isFalse);
@@ -183,12 +196,8 @@ _flutter.buildConfig = {
       );
       expect(strictReport.cachingPosture, CachingPosture.broken);
       expect(
-        strictReport.findings.any(
-          (AuditFinding f) =>
-              f.id == FindingId.unhashedContent &&
-              f.severity == FindingSeverity.fail,
-        ),
-        isTrue,
+        strictReport.findings,
+        contains(isAuditFinding(id: .unhashedContent, severity: .fail)),
       );
     });
 
@@ -214,24 +223,24 @@ _flutter.buildConfig = {
       expect(report.cachingPosture, isNull);
       expect(report.hasFailures, isFalse);
       expect(
-        report.findings.any(
-          (AuditFinding f) => f.id == FindingId.wrapperIframeEmbed,
-        ),
-        isTrue,
+        report.findings,
+        contains(isAuditFinding(id: .wrapperIframeEmbed)),
       );
+      expect(report.findings, contains(isAuditFinding(id: .wrapperNeedsTier1)));
       expect(
-        report.findings.any(
-          (AuditFinding f) => f.id == FindingId.wrapperNeedsTier1,
+        report.findings,
+        isNot(
+          contains(
+            isAuditFinding().having(
+              (AuditFinding f) => f.id,
+              'id',
+              isIn(const <FindingId>{
+                .bootstrapCacheHeader,
+                .spaRewritePoisoning,
+              }),
+            ),
+          ),
         ),
-        isTrue,
-      );
-      expect(
-        report.findings.any(
-          (AuditFinding f) =>
-              f.id == FindingId.bootstrapCacheHeader ||
-              f.id == FindingId.spaRewritePoisoning,
-        ),
-        isFalse,
       );
     });
 
@@ -256,12 +265,8 @@ _flutter.buildConfig = {
       expect(report.needsTier1WrapperResolution, isFalse);
       expect(report.cachingPosture, isNull);
       expect(
-        report.findings.any(
-          (AuditFinding f) =>
-              f.id == FindingId.landingHttpError &&
-              f.severity == FindingSeverity.fail,
-        ),
-        isTrue,
+        report.findings,
+        contains(isAuditFinding(id: .landingHttpError, severity: .fail)),
       );
     });
 
@@ -307,34 +312,24 @@ _flutter.loader.load({config: {forceSingleThreadedSkwasm: true}});
 
       final report = await auditor.audit('http://127.0.0.1:${server.port}/');
       expect(
-        report.findings.where(
-          (AuditFinding f) => f.id == FindingId.unstrippedWasmNameSection,
-        ),
-        isEmpty,
+        report.findings,
+        isNot(contains(isAuditFinding(id: .unstrippedWasmNameSection))),
       );
       expect(
-        report.findings.where(
-          (AuditFinding f) => f.id == FindingId.embeddedWasmBase64Blobs,
-        ),
-        isEmpty,
+        report.findings,
+        isNot(contains(isAuditFinding(id: .embeddedWasmBase64Blobs))),
       );
       expect(
-        report.findings.where(
-          (AuditFinding f) => f.id == FindingId.payloadCompression,
-        ),
-        isEmpty,
+        report.findings,
+        isNot(contains(isAuditFinding(id: .payloadCompression))),
       );
       expect(
-        report.findings.any(
-          (AuditFinding f) => f.id == FindingId.skwasmForcedSingleThreaded,
-        ),
-        isTrue,
+        report.findings,
+        contains(isAuditFinding(id: .skwasmForcedSingleThreaded)),
       );
       expect(
-        report.findings.any(
-          (AuditFinding f) => f.id == FindingId.uncompressedSelfHostedEngine,
-        ),
-        isTrue,
+        report.findings,
+        contains(isAuditFinding(id: .uncompressedSelfHostedEngine)),
       );
 
       final skwasmEntry = report.payloadSizes.firstWhere(
@@ -410,74 +405,98 @@ _flutter.buildConfig = {
       for (final f in report.findings) {
         byId.putIfAbsent(f.id, () => <AuditFinding>[]).add(f);
       }
-      expect(byId[FindingId.uncompressedSelfHostedEngine], isNull);
+      expect(byId, isNot(contains(FindingId.uncompressedSelfHostedEngine)));
       expect(
-        byId[FindingId.unusedLocalCanvasKit]?.single.owner,
-        FindingOwner.app,
+        byId,
+        containsPair(FindingId.unusedLocalCanvasKit, <Matcher>[
+          isAuditFinding(
+            owner: .app,
+            impactBytes: isNull,
+            remediation: contains('Brotli'),
+          ),
+        ]),
       );
-      expect(byId[FindingId.unusedLocalCanvasKit]?.single.impactBytes, isNull);
-      expect(byId[FindingId.largeAppWasmStrings], isNull);
+      expect(byId, isNot(contains(FindingId.largeAppWasmStrings)));
       expect(
-        byId[FindingId.engineWasmUnicodeTables]?.single.owner,
-        FindingOwner.platform,
-      );
-      expect(
-        byId[FindingId.hostLockedCacheControl]?.single.owner,
-        FindingOwner.platform,
-      );
-      expect(
-        byId[FindingId.hostLockedCacheControl]?.single.severity,
-        FindingSeverity.warn,
-      );
-      expect(byId[FindingId.indexCacheHeader], isNull);
-      expect(byId[FindingId.bootstrapCacheHeader], isNull);
-      expect(byId[FindingId.hashedAssetCacheHeader], isNull);
-      expect(byId[FindingId.mutableAssetCacheHeader], isNull);
-      expect(
-        byId[FindingId.missingCoopCoep]?.single.owner,
-        FindingOwner.platform,
-      );
-      expect(byId[FindingId.missingHtmlLang]?.single.owner, FindingOwner.app);
-      expect(
-        byId[FindingId.viewportZoomRestriction]?.single.owner,
-        FindingOwner.app,
+        byId,
+        containsPair(FindingId.engineWasmUnicodeTables, <Matcher>[
+          isAuditFinding(owner: .platform),
+        ]),
       );
       expect(
-        byId[FindingId.missingGstaticPreconnect]?.single.owner,
-        FindingOwner.app,
+        byId,
+        containsPair(FindingId.hostLockedCacheControl, <Matcher>[
+          isAuditFinding(owner: .platform, severity: .warn),
+        ]),
+      );
+      expect(byId, isNot(contains(FindingId.indexCacheHeader)));
+      expect(byId, isNot(contains(FindingId.bootstrapCacheHeader)));
+      expect(byId, isNot(contains(FindingId.hashedAssetCacheHeader)));
+      expect(byId, isNot(contains(FindingId.mutableAssetCacheHeader)));
+      expect(
+        byId,
+        containsPair(FindingId.missingCoopCoep, <Matcher>[
+          isAuditFinding(owner: .platform),
+        ]),
       );
       expect(
-        byId[FindingId.defaultTemplateMetadata]?.single.owner,
-        FindingOwner.app,
-      );
-      expect(byId[FindingId.publicSourceMaps]?.length, 1);
-      expect(byId[FindingId.publicSourceMaps]?.single.impactBytes, isNull);
-      expect(
-        byId[FindingId.publicSourceMaps]?.single.title,
-        contains('2 files'),
+        byId,
+        containsPair(FindingId.missingHtmlLang, <Matcher>[
+          isAuditFinding(owner: .app),
+        ]),
       );
       expect(
-        byId[FindingId.publicSourceMaps]?.single.detail,
-        contains('main.dart.wasm.map'),
+        byId,
+        containsPair(FindingId.viewportZoomRestriction, <Matcher>[
+          isAuditFinding(owner: .app),
+        ]),
       );
       expect(
-        byId[FindingId.publicSourceMaps]?.single.detail,
-        contains('flutter.js.map'),
+        byId,
+        containsPair(FindingId.missingGstaticPreconnect, <Matcher>[
+          isAuditFinding(owner: .app),
+        ]),
       );
       expect(
-        byId[FindingId.unhashedContent]?.single.remediation,
-        contains('10-minute'),
+        byId,
+        containsPair(FindingId.defaultTemplateMetadata, <Matcher>[
+          isAuditFinding(owner: .app),
+        ]),
       );
       expect(
-        byId[FindingId.unusedLocalCanvasKit]?.single.remediation,
-        contains('Brotli'),
+        byId,
+        containsPair(FindingId.publicSourceMaps, <Matcher>[
+          isAuditFinding(
+            impactBytes: isNull,
+            title: contains('2 files'),
+            detail: allOf(
+              contains('main.dart.wasm.map'),
+              contains('flutter.js.map'),
+            ),
+          ),
+        ]),
       );
       expect(
-        report.sourceMaps.any(
-          (SourceMapProbe s) =>
-              s.artifactPath == 'main.dart.wasm' && s.leaksLocalPaths,
+        byId,
+        containsPair(FindingId.unhashedContent, <Matcher>[
+          isAuditFinding(remediation: contains('10-minute')),
+        ]),
+      );
+      expect(
+        report.sourceMaps,
+        contains(
+          isA<SourceMapProbe>()
+              .having(
+                (SourceMapProbe s) => s.artifactPath,
+                'artifactPath',
+                'main.dart.wasm',
+              )
+              .having(
+                (SourceMapProbe s) => s.leaksLocalPaths,
+                'leaksLocalPaths',
+                isTrue,
+              ),
         ),
-        isTrue,
       );
       expect(report.fontAudit?.wireEncoding, 'gzip');
       expect(report.fontAudit?.totalWireBytes, fontGzip.length);
@@ -489,11 +508,17 @@ _flutter.buildConfig = {
       expect(skwasm.brotliWireBytes, isNull);
 
       final jsonSummary = report.toJson()['summary']! as Map<String, Object?>;
-      expect(jsonSummary['total_findings'], report.findings.length);
       expect(
-        jsonSummary['actionable_findings'],
-        (jsonSummary['app_findings']! as int) +
-            (jsonSummary['platform_findings']! as int),
+        jsonSummary,
+        containsPair('total_findings', report.findings.length),
+      );
+      expect(
+        jsonSummary,
+        containsPair(
+          'actionable_findings',
+          (jsonSummary['app_findings']! as int) +
+              (jsonSummary['platform_findings']! as int),
+        ),
       );
     });
 
@@ -530,23 +555,34 @@ _flutter.buildConfig = {
       addTearDown(auditor.close);
 
       final report = await auditor.audit('http://127.0.0.1:${server.port}/');
-      final byId = <FindingId, AuditFinding>{
-        for (final f in report.findings) f.id: f,
-      };
       expect(report.hasFailures, isTrue);
       expect(report.cachingPosture, CachingPosture.broken);
       expect(
-        byId[FindingId.hostLockedCacheControl]?.owner,
-        FindingOwner.platform,
+        report.findings,
+        contains(isAuditFinding(id: .hostLockedCacheControl, owner: .platform)),
       );
       expect(
-        byId[FindingId.bootstrapCacheHeader]?.severity,
-        FindingSeverity.fail,
+        report.findings,
+        contains(
+          isAuditFinding(
+            id: .bootstrapCacheHeader,
+            severity: .fail,
+            owner: .app,
+          ),
+        ),
       );
-      expect(byId[FindingId.bootstrapCacheHeader]?.owner, FindingOwner.app);
-      expect(byId[FindingId.missingHtmlLang]?.owner, FindingOwner.app);
-      expect(byId[FindingId.viewportZoomRestriction], isNull);
-      expect(byId[FindingId.defaultTemplateMetadata], isNull);
+      expect(
+        report.findings,
+        contains(isAuditFinding(id: .missingHtmlLang, owner: .app)),
+      );
+      expect(
+        report.findings,
+        isNot(contains(isAuditFinding(id: .viewportZoomRestriction))),
+      );
+      expect(
+        report.findings,
+        isNot(contains(isAuditFinding(id: .defaultTemplateMetadata))),
+      );
     });
 
     test(
@@ -583,12 +619,19 @@ _flutter.buildConfig = {
         final report = await auditor.audit('http://127.0.0.1:${server.port}/');
         expect(report.buildConfig?.usesGstaticCanvasKitCdn, isFalse);
         expect(
-          report.findings.where(
-            (AuditFinding f) =>
-                f.id == FindingId.unusedLocalCanvasKit ||
-                f.id == FindingId.missingGstaticPreconnect,
+          report.findings,
+          isNot(
+            contains(
+              isAuditFinding().having(
+                (AuditFinding f) => f.id,
+                'id',
+                isIn(const <FindingId>{
+                  .unusedLocalCanvasKit,
+                  .missingGstaticPreconnect,
+                }),
+              ),
+            ),
           ),
-          isEmpty,
         );
       },
     );
