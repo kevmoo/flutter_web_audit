@@ -515,6 +515,7 @@ final class UrlChecker {
   }) async {
     final directJsPath = _extractDirectLegacyDartJsPath(
       artifacts.indexResponse,
+      baseUri,
     );
     if (directJsPath != null) {
       return _checkDirectLegacyJsAndAssets(
@@ -590,9 +591,15 @@ final class UrlChecker {
     );
   }
 
-  static String? _extractDirectLegacyDartJsPath(http.Response? indexResp) {
+  static String? _extractDirectLegacyDartJsPath(
+    http.Response? indexResp,
+    Uri baseUri,
+  ) {
     if (indexResp == null || indexResp.statusCode >= 400) return null;
-    return WrapperDetector.detect(indexResp.body).directLegacyDartJsPath;
+    return WrapperDetector.detect(
+      indexResp.body,
+      baseUri: baseUri,
+    ).directLegacyDartJsPath;
   }
 
   Future<HostPlatform> _checkDirectLegacyJsAndAssets({

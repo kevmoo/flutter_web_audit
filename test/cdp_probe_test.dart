@@ -1323,6 +1323,39 @@ void _registerRegressionTests() {
           );
         },
       );
+
+      test('detects custom-named *.dart.js readiness without window._flutter '
+          'or flutterConfiguration globals', () async {
+        final report = await CdpProbe.run(
+          Uri.parse('http://127.0.0.1:${mainServer.port}/custom-dart-loader'),
+          options: const CdpProbeOptions(
+            allowPrivateIps: true,
+            timeout: Duration(seconds: 15),
+          ),
+        );
+
+        expect(report.flutterReady, isTrue);
+        expect(report.runtime.hasFlutterGlobal, isFalse);
+        expect(report.runtime.hasFlutterConfiguration, isFalse);
+        expect(report.runtime.compileTarget, 'dart2js');
+        expect(report.coldBoot.canvasMountMs, isNotNull);
+        expect(
+          report.coldBoot.topAssets,
+          contains(
+            isA<TopColdAsset>()
+                .having(
+                  (TopColdAsset a) => a.path,
+                  'path',
+                  '/app.custom.dart.js',
+                )
+                .having((TopColdAsset a) => a.category, 'category', 'app_code'),
+          ),
+        );
+        expect(
+          report.findings,
+          isNot(contains(isAuditFinding(id: .probeFlutterBootTimeout))),
+        );
+      });
     },
   );
 }
@@ -1352,6 +1385,30 @@ void _handleRegressionRequest(HttpRequest req, int secretPort) {
         '<!doctype html><html><body> '
         '<iframe src="http://127.0.0.1:$secretPort/secret"></iframe> '
         '</body></html>',
+      )
+      ..close();
+    return;
+  }
+  if (path == '/custom-dart-loader') {
+    req.response
+      ..headers.contentType = ContentType.html
+      ..write(
+        '<!doctype html><html><body> '
+        '<script defer src="/app.custom.dart.js?v=1"></script> '
+        '</body></html>',
+      )
+      ..close();
+    return;
+  }
+  if (path == '/app.custom.dart.js') {
+    req.response
+      ..headers.set('content-type', 'application/javascript')
+      ..write(
+        'setTimeout(() => { '
+        'const c = document.createElement("canvas"); '
+        'c.width = 400; c.height = 300; '
+        'document.body.appendChild(c); '
+        '}, 80); // ${'x' * 1024}',
       )
       ..close();
     return;

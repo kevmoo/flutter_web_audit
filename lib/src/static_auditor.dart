@@ -88,7 +88,7 @@ final class StaticAuditor {
     }
 
     final baseUri = _directoryBaseUri(landingResp.finalUri);
-    final wrapper = WrapperDetector.detect(landingResp.body);
+    final wrapper = WrapperDetector.detect(landingResp.body, baseUri: baseUri);
     _recordWrapperFindings(wrapper, findings);
 
     if (wrapper.needsTier1WrapperResolution) {
@@ -128,6 +128,7 @@ final class StaticAuditor {
     final parsedInitial = BuildConfigParser.parse(
       bootstrapBody: bootstrapBody,
       indexHtml: landingResp.body,
+      baseUri: baseUri,
       hasHashedAssets: artifacts?.hasHashedAssets ?? false,
       hasPrecacheManifest: artifacts?.hasPrecacheManifest ?? false,
     );
@@ -143,6 +144,7 @@ final class StaticAuditor {
             bootstrapBody: bootstrapBody,
             indexHtml: landingResp.body,
             mjsBody: mjsResp.body,
+            baseUri: baseUri,
             hasHashedAssets: artifacts?.hasHashedAssets ?? false,
             hasPrecacheManifest: artifacts?.hasPrecacheManifest ?? false,
           );

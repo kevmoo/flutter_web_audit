@@ -37,6 +37,7 @@ final class BuildConfigParser {
     required String bootstrapBody,
     String indexHtml = '',
     String mjsBody = '',
+    Uri? baseUri,
     bool hasHashedAssets = false,
     bool hasPrecacheManifest = false,
   }) {
@@ -51,7 +52,10 @@ final class BuildConfigParser {
 
     final paths = _extractArtifactPaths(jsonMap, builds);
     final directLegacyJsPath = jsonMap == null && indexHtml.isNotEmpty
-        ? WrapperDetector.detect(indexHtml).directLegacyDartJsPath
+        ? WrapperDetector.detect(
+            indexHtml,
+            baseUri: baseUri,
+          ).directLegacyDartJsPath
         : null;
     final mainJsPath = paths.mainJsPath ?? directLegacyJsPath;
     final compileTargets = _collectField(builds, 'compileTarget');

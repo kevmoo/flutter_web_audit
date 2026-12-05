@@ -690,7 +690,7 @@ void _registerMissingBootloaderTests() {
 void _registerCustomDirectLoaderTests() {
   group('Custom direct *.dart.js loader without flutter_bootstrap.js', () {
     test('probes direct *.dart.js?v=... and AssetManifest without failing F-02 '
-        'when flutter_bootstrap.js is missing', () async {
+        'or following a stale flutter_bootstrap.js on disk', () async {
       final requestedUris = <Uri>[];
       final client = _buildDirectLoaderClient(
         indexHtml: '''
@@ -705,7 +705,7 @@ void _registerCustomDirectLoaderTests() {
 </html>
 ''',
         jsPath: '/main.foss.dart.js',
-        serveStaleBootstrap: false,
+        serveStaleBootstrap: true,
         requestedUris: requestedUris,
       );
 
@@ -720,6 +720,10 @@ void _registerCustomDirectLoaderTests() {
       expect(
         requestedUris.map((Uri u) => u.path),
         isNot(contains('/flutter_bootstrap.js')),
+      );
+      expect(
+        requestedUris.map((Uri u) => u.path),
+        isNot(contains('/main.dart.js')),
       );
       expect(
         requestedUris,
@@ -794,42 +798,56 @@ void _registerCustomDirectLoaderTests() {
       );
     });
 
-    test('ignores stale unused flutter_bootstrap.js on disk when index.html '
-        'loads a direct *.dart.js entrypoint', () async {
-      final requestedUris = <Uri>[];
-      final client = _buildDirectLoaderClient(
+    test('never fetches cross-origin or protocol-relative *.dart.js and strips '
+        'same-origin authority before hash classification', () async {
+      final crossOriginUris = <Uri>[];
+      final crossOriginClient = _buildDirectLoaderClient(
         indexHtml:
             '<!DOCTYPE html><html><body> '
-            '<script defer src="main.foss.dart.js?v=5.14.1"></script> '
+            '<script src="//evil.com/main.dart.js?v=1"></script> '
+            '<script src="//169.254.169.254/latest/meta-data/a.dart.js"></script> '
+            '<script src="https://cdn.other.com/widget.dart.js"></script> '
             '</body></html>',
-        jsPath: '/main.foss.dart.js',
-        serveStaleBootstrap: true,
-        requestedUris: requestedUris,
+        jsPath: '/main.dart.js',
+        serveStaleBootstrap: false,
+        requestedUris: crossOriginUris,
       );
-
-      final report = await UrlChecker(
+      await UrlChecker(
         'https://example.com',
-        client: client,
+        client: crossOriginClient,
         minCompressionBytes: 100000,
       ).analyze();
+      expect(
+        crossOriginUris.map((Uri u) => u.host),
+        everyElement('example.com'),
+      );
 
-      expect(report.hasFailures, isFalse);
-      expect(report.artifacts?.bootstrapResponse, isNull);
-      expect(
-        requestedUris.map((Uri u) => u.path),
-        isNot(contains('/flutter_bootstrap.js')),
+      const hexHostUrl =
+          'https://app.20261205.example.com/main.foss.dart.js?v=5.14.1';
+      final hexHostUris = <Uri>[];
+      final hexHostClient = _buildDirectLoaderClient(
+        indexHtml:
+            '<!DOCTYPE html><html><body> '
+            '<script src="$hexHostUrl"></script> '
+            '</body></html>',
+        jsPath: '/main.foss.dart.js',
+        serveStaleBootstrap: false,
+        requestedUris: hexHostUris,
       );
+      final hexHostReport = await UrlChecker(
+        'https://app.20261205.example.com/',
+        client: hexHostClient,
+        minCompressionBytes: 100000,
+      ).analyze();
+      expect(hexHostReport.hasFailures, isFalse);
+      expect(hexHostReport.artifacts?.hasHashedAssets, isFalse);
       expect(
-        requestedUris.map((Uri u) => u.path),
-        isNot(contains('/main.dart.js')),
-      );
-      expect(
-        report.findings,
+        hexHostReport.findings,
         contains(
           isCheckFinding(
-            ruleId: .javascriptMimeType,
+            ruleId: .hashedAssetCacheHeader,
             severity: .ok,
-            path: 'main.foss.dart.js?v=5.14.1',
+            path: '/main.foss.dart.js?v=5.14.1',
           ),
         ),
       );

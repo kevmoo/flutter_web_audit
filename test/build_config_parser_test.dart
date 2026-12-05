@@ -75,5 +75,27 @@ _flutter.buildConfig = {
       expect(parsedWasmOnly.summary.hasDart2Wasm, isTrue);
       expect(parsedWasmOnly.summary.hasDart2Js, isFalse);
     });
+
+    test('normalizes same-origin absolute direct script and rejects '
+        'cross-origin or protocol-relative scripts', () {
+      final baseUri = Uri.parse('https://app.20261205.example.com/');
+
+      const url = 'https://app.20261205.example.com/main.foss.dart.js?v=5.14.1';
+      final sameOrigin = BuildConfigParser.parse(
+        bootstrapBody: '',
+        indexHtml: '<script src="$url"></script>',
+        baseUri: baseUri,
+      );
+      expect(sameOrigin.mainJsPath, '/main.foss.dart.js?v=5.14.1');
+      expect(sameOrigin.summary.hasDart2Js, isTrue);
+
+      final crossOrigin = BuildConfigParser.parse(
+        bootstrapBody: '',
+        indexHtml: '<script src="//evil.com/main.dart.js?v=1"></script>',
+        baseUri: baseUri,
+      );
+      expect(crossOrigin.mainJsPath, isNull);
+      expect(crossOrigin.summary.hasDart2Js, isFalse);
+    });
   });
 }

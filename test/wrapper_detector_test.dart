@@ -203,5 +203,127 @@ void main() {
       expect(result.hasFlutterJs, isFalse);
       expect(result.directDartJsPath, isNull);
     });
+
+    test('enforces same-origin on authority-bearing *.dart.js scripts and '
+        'normalizes to origin-relative path?query', () {
+      final baseUri = Uri.parse('https://app.20261205.example.com/sub/');
+
+      const sameOriginHtml = '''
+<!DOCTYPE html>
+<html>
+<body>
+  <script src="https://cdn.other.com/widget.dart.js"></script>
+  <script src="https://app.20261205.example.com/main.foss.dart.js?v=5.14.1#x"></script>
+</body>
+</html>
+''';
+      final sameOrigin = WrapperDetector.detect(
+        sameOriginHtml,
+        baseUri: baseUri,
+      );
+      expect(sameOrigin.kind, WrapperKind.standalone);
+      expect(sameOrigin.directDartJsPath, '/main.foss.dart.js?v=5.14.1');
+
+      const protoRelSameOrigin =
+          '<script src="//app.20261205.example.com/app.dart.js?v=1"></script>';
+      expect(
+        WrapperDetector.detect(
+          protoRelSameOrigin,
+          baseUri: baseUri,
+        ).directDartJsPath,
+        '/app.dart.js?v=1',
+      );
+
+      // Without baseUri, authority-bearing URLs cannot be verified same-origin.
+      expect(WrapperDetector.detect(sameOriginHtml).directDartJsPath, isNull);
+
+      const rejectedSrcs = <String>[
+        '//evil.com/app.dart.js?v=1',
+        '//169.254.169.254/latest/meta-data/a.dart.js',
+        '///evil.com/app.dart.js',
+        'https:///evil.com/app.dart.js',
+        'https://app.20261205.example.com//evil.com/app.dart.js',
+        'http://app.20261205.example.com/app.dart.js',
+        'https://app.20261205.example.com:8443/app.dart.js',
+        'https://cdn.other.com/widget.dart.js',
+        r'\\evil.com/app.dart.js',
+        r'/\evil.com/app.dart.js',
+      ];
+      for (final src in rejectedSrcs) {
+        final html =
+            '<!DOCTYPE html><html><body> '
+            '<iframe src="https://embed.example/demo"></iframe> '
+            '<script src="$src"></script></body></html>';
+        final detected = WrapperDetector.detect(html, baseUri: baseUri);
+        expect(
+          detected.directDartJsPath,
+          isNull,
+          reason: 'Expected rejection of direct script src "$src"',
+        );
+        expect(
+          detected.kind,
+          WrapperKind.iframeEmbed,
+          reason: 'Expected iframe_embed preserved for src "$src"',
+        );
+        expect(detected.needsTier1WrapperResolution, isTrue);
+      }
+    });
+
+    test('scopes window.flutterConfiguration and flutter_service_worker.js to '
+        'executable inline scripts only', () {
+      const iframeWithProse = '''
+<!DOCTYPE html>
+<html>
+<body>
+  <iframe src="https://app.example/demo"></iframe>
+  <p>Migrated away from flutter_service_worker.js and window.flutterConfiguration.</p>
+</body>
+</html>
+''';
+      final iframeResult = WrapperDetector.detect(iframeWithProse);
+      expect(iframeResult.kind, WrapperKind.iframeEmbed);
+      expect(iframeResult.needsTier1WrapperResolution, isTrue);
+      expect(iframeResult.hasFlutterJs, isFalse);
+
+      const nextDataSpa = '''
+<!DOCTYPE html>
+<html>
+<head>
+  <meta name="description" content="Replacing flutter_service_worker.js">
+</head>
+<body>
+  <div id="__next"></div>
+  <script id="__NEXT_DATA__" type="application/json">
+    {"doc":"Set window.flutterConfiguration before boot"}
+  </script>
+  <script type="application/ld+json">
+    {"note":"flutter_service_worker.js"}
+  </script>
+  <script type="importmap">{"imports":{"a":"flutter_service_worker.js"}}</script>
+  <script type="text/template">window.flutterConfiguration = {};</script>
+  <script src="bundle.js">window.flutterConfiguration = {};</script>
+</body>
+</html>
+''';
+      final spaResult = WrapperDetector.detect(nextDataSpa);
+      expect(spaResult.kind, WrapperKind.jsHydratedSpa);
+      expect(spaResult.needsTier1WrapperResolution, isTrue);
+      expect(spaResult.hasFlutterJs, isFalse);
+
+      const rocketLoaderInline = '''
+<!DOCTYPE html>
+<html>
+<body>
+  <script type="a1b2c3d4e5f60718293a4b5c-text/javascript">
+    window.flutterConfiguration = { canvasKitBaseUrl: "/canvaskit/" };
+  </script>
+</body>
+</html>
+''';
+      final rlResult = WrapperDetector.detect(rocketLoaderInline);
+      expect(rlResult.kind, WrapperKind.rocketLoader);
+      expect(rlResult.needsTier1WrapperResolution, isFalse);
+      expect(rlResult.hasFlutterJs, isTrue);
+    });
   });
 }
