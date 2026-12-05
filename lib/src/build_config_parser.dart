@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'findings.dart';
+import 'wrapper_detector.dart';
 
 /// Parsed details extracted from `flutter_bootstrap.js` and landing HTML.
 final class const ParsedBuildConfig({
@@ -49,12 +50,18 @@ final class BuildConfigParser {
     );
 
     final paths = _extractArtifactPaths(jsonMap, builds);
+    final directLegacyJsPath = jsonMap == null && indexHtml.isNotEmpty
+        ? WrapperDetector.detect(indexHtml).directLegacyDartJsPath
+        : null;
+    final mainJsPath = paths.mainJsPath ?? directLegacyJsPath;
     final compileTargets = _collectField(builds, 'compileTarget');
+    if (directLegacyJsPath != null && !compileTargets.contains('dart2js')) {
+      compileTargets.add('dart2js');
+    }
     final renderers = _collectField(builds, 'renderer');
     final hasDart2Wasm =
         paths.mainWasmPath != null || compileTargets.contains('dart2wasm');
-    final hasDart2Js =
-        paths.mainJsPath != null || compileTargets.contains('dart2js');
+    final hasDart2Js = mainJsPath != null || compileTargets.contains('dart2js');
     final useLocalCanvasKit = _extractUseLocalCanvasKit(
       jsonMap,
       bootstrapBody,
@@ -88,7 +95,7 @@ final class BuildConfigParser {
       summary: summary,
       mainWasmPath: paths.mainWasmPath,
       jsSupportRuntimePath: paths.jsSupportRuntimePath,
-      mainJsPath: paths.mainJsPath,
+      mainJsPath: mainJsPath,
       fontManifestPath: paths.fontManifestPath,
       assetManifestPath: paths.assetManifestPath,
     );

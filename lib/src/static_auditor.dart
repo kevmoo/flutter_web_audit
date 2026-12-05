@@ -122,7 +122,9 @@ final class StaticAuditor {
       checkReport.detectedPlatform,
     );
 
-    final bootstrapBody = artifacts?.bootstrapResponse?.body ?? '';
+    final bootstrapBody = wrapper.directLegacyDartJsPath != null
+        ? ''
+        : (artifacts?.bootstrapResponse?.body ?? '');
     final parsedInitial = BuildConfigParser.parse(
       bootstrapBody: bootstrapBody,
       indexHtml: landingResp.body,

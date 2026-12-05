@@ -126,13 +126,18 @@ final class const RuntimeFingerprint({
     return 'unknown';
   }
 
+  static final RegExp _mainDartJsPattern = RegExp(
+    r'(?:^|/)[^/]+\.dart(?:\.[0-9a-f]{8,64})?\.js$',
+    caseSensitive: false,
+  );
+
   static bool _isAppWasmPath(String path) =>
       path.endsWith('.wasm') &&
       !path.contains('canvaskit') &&
       !path.contains('skwasm');
 
   static bool _isMainDartJsPath(String path) =>
-      path.contains('main.dart') && path.endsWith('.js');
+      _mainDartJsPattern.hasMatch(path);
 }
 
 /// One large network transfer observed during cold boot.

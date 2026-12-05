@@ -1,0 +1,79 @@
+@TestOn('vm')
+library;
+
+import 'package:flutter_web_audit/src/build_config_parser.dart';
+import 'package:test/test.dart';
+
+void main() {
+  group('BuildConfigParser', () {
+    test('extracts direct *.dart.js entrypoint and canvasKitBaseUrl when '
+        'flutter_bootstrap.js is absent', () {
+      const indexHtml = '''
+<!DOCTYPE html>
+<html>
+<head>
+  <script>
+    window.flutterConfiguration = { canvasKitBaseUrl: "/canvaskit/" };
+  </script>
+</head>
+<body>
+  <script defer src="main.foss.dart.js?v=5.14.1"></script>
+</body>
+</html>
+''';
+      final parsed = BuildConfigParser.parse(
+        bootstrapBody: '',
+        indexHtml: indexHtml,
+      );
+
+      expect(parsed.mainJsPath, 'main.foss.dart.js?v=5.14.1');
+      expect(parsed.mainWasmPath, isNull);
+      expect(parsed.summary.hasDart2Js, isTrue);
+      expect(parsed.summary.hasDart2Wasm, isFalse);
+      expect(parsed.summary.compileTargets, <String>['dart2js']);
+      expect(parsed.summary.canvasKitBaseUrl, '/canvaskit/');
+      expect(parsed.summary.usesGstaticCanvasKitCdn, isFalse);
+    });
+
+    test('preserves _flutter.buildConfig precedence and skips direct fallback '
+        'when index.html references flutter_bootstrap.js', () {
+      const htmlWithBootstrap = '''
+<!DOCTYPE html>
+<html>
+<body>
+  <script src="flutter_bootstrap.js" async></script>
+  <script src="main.foss.dart.js?v=5.14.1"></script>
+</body>
+</html>
+''';
+      final missingBootstrap = BuildConfigParser.parse(
+        bootstrapBody: '',
+        indexHtml: htmlWithBootstrap,
+      );
+      expect(missingBootstrap.mainJsPath, isNull);
+      expect(missingBootstrap.summary.hasDart2Js, isFalse);
+      expect(missingBootstrap.summary.compileTargets, isEmpty);
+
+      const wasmOnlyBootstrap = '''
+_flutter.buildConfig = {
+  "engineRevision": "abc123",
+  "builds": [
+    {
+      "compileTarget": "dart2wasm",
+      "renderer": "skwasm",
+      "mainWasmPath": "main.dart.wasm"
+    }
+  ]
+};
+''';
+      final parsedWasmOnly = BuildConfigParser.parse(
+        bootstrapBody: wasmOnlyBootstrap,
+        indexHtml: '<script src="main.foss.dart.js?v=5.14.1"></script>',
+      );
+      expect(parsedWasmOnly.mainWasmPath, 'main.dart.wasm');
+      expect(parsedWasmOnly.mainJsPath, isNull);
+      expect(parsedWasmOnly.summary.hasDart2Wasm, isTrue);
+      expect(parsedWasmOnly.summary.hasDart2Js, isFalse);
+    });
+  });
+}

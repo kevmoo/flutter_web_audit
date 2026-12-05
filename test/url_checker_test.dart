@@ -11,6 +11,7 @@ void main() {
   _registerE02Tests();
   _registerF08Tests();
   _registerMissingBootloaderTests();
+  _registerCustomDirectLoaderTests();
 }
 
 void _registerW01Tests() {
@@ -685,6 +686,289 @@ void _registerMissingBootloaderTests() {
     },
   );
 }
+
+void _registerCustomDirectLoaderTests() {
+  group('Custom direct *.dart.js loader without flutter_bootstrap.js', () {
+    test('probes direct *.dart.js?v=... and AssetManifest without failing F-02 '
+        'when flutter_bootstrap.js is missing', () async {
+      final requestedUris = <Uri>[];
+      final client = _buildDirectLoaderClient(
+        indexHtml: '''
+<!DOCTYPE html>
+<html>
+<head>
+  <script>window.flutterConfiguration = { canvasKitBaseUrl: "/canvaskit/" };</script>
+</head>
+<body>
+  <script defer src="main.foss.dart.js?v=5.14.1" type="application/javascript"></script>
+</body>
+</html>
+''',
+        jsPath: '/main.foss.dart.js',
+        serveStaleBootstrap: false,
+        requestedUris: requestedUris,
+      );
+
+      final report = await UrlChecker(
+        'https://example.com',
+        client: client,
+        minCompressionBytes: 100000,
+      ).analyze();
+
+      expect(report.hasFailures, isFalse);
+      expect(report.artifacts?.bootstrapResponse, isNull);
+      expect(
+        requestedUris.map((Uri u) => u.path),
+        isNot(contains('/flutter_bootstrap.js')),
+      );
+      expect(
+        requestedUris,
+        contains(
+          isA<Uri>()
+              .having((Uri u) => u.path, 'path', '/main.foss.dart.js')
+              .having((Uri u) => u.query, 'query', 'v=5.14.1'),
+        ),
+      );
+      expect(
+        report.findings,
+        isNot(contains(isCheckFinding(ruleId: .bootstrapCacheHeader))),
+      );
+      expect(
+        report.findings,
+        contains(
+          isCheckFinding(
+            ruleId: .wasmBuildTarget,
+            severity: .warn,
+            path: 'main.foss.dart.js?v=5.14.1',
+          ),
+        ),
+      );
+      expect(
+        report.findings,
+        contains(
+          isCheckFinding(
+            ruleId: .hashedAssetCacheHeader,
+            severity: .ok,
+            path: 'main.foss.dart.js?v=5.14.1',
+          ),
+        ),
+      );
+      expect(
+        report.findings,
+        contains(
+          isCheckFinding(
+            ruleId: .javascriptMimeType,
+            severity: .ok,
+            path: 'main.foss.dart.js?v=5.14.1',
+          ),
+        ),
+      );
+      expect(
+        report.findings,
+        contains(
+          isCheckFinding(
+            ruleId: .mutableAssetCacheHeader,
+            severity: .ok,
+            path: 'assets/AssetManifest.bin.json',
+          ),
+        ),
+      );
+
+      final noWasmReport = await UrlChecker(
+        'https://example.com',
+        client: client,
+        requireWasm: false,
+        minCompressionBytes: 100000,
+      ).analyze();
+      expect(noWasmReport.hasWarnings, isFalse);
+      expect(
+        noWasmReport.findings,
+        contains(
+          isCheckFinding(
+            ruleId: .wasmBuildTarget,
+            severity: .ok,
+            path: 'main.foss.dart.js?v=5.14.1',
+            message: allOf(contains('JS-only'), contains('--no-wasm')),
+          ),
+        ),
+      );
+    });
+
+    test('ignores stale unused flutter_bootstrap.js on disk when index.html '
+        'loads a direct *.dart.js entrypoint', () async {
+      final requestedUris = <Uri>[];
+      final client = _buildDirectLoaderClient(
+        indexHtml:
+            '<!DOCTYPE html><html><body> '
+            '<script defer src="main.foss.dart.js?v=5.14.1"></script> '
+            '</body></html>',
+        jsPath: '/main.foss.dart.js',
+        serveStaleBootstrap: true,
+        requestedUris: requestedUris,
+      );
+
+      final report = await UrlChecker(
+        'https://example.com',
+        client: client,
+        minCompressionBytes: 100000,
+      ).analyze();
+
+      expect(report.hasFailures, isFalse);
+      expect(report.artifacts?.bootstrapResponse, isNull);
+      expect(
+        requestedUris.map((Uri u) => u.path),
+        isNot(contains('/flutter_bootstrap.js')),
+      );
+      expect(
+        requestedUris.map((Uri u) => u.path),
+        isNot(contains('/main.dart.js')),
+      );
+      expect(
+        report.findings,
+        contains(
+          isCheckFinding(
+            ruleId: .javascriptMimeType,
+            severity: .ok,
+            path: 'main.foss.dart.js?v=5.14.1',
+          ),
+        ),
+      );
+    });
+
+    test('strips query strings for hash classification while preserving '
+        'flutter_bootstrap.js flow when referenced', () async {
+      final numericQueryClient = _buildDirectLoaderClient(
+        indexHtml:
+            '<!DOCTYPE html><html><body> '
+            '<script src="main.foss.dart.js?v=1.20261205.0"></script> '
+            '</body></html>',
+        jsPath: '/main.foss.dart.js',
+        serveStaleBootstrap: false,
+      );
+      final numericQueryReport = await UrlChecker(
+        'https://example.com',
+        client: numericQueryClient,
+        minCompressionBytes: 100000,
+      ).analyze();
+      expect(numericQueryReport.artifacts?.hasHashedAssets, isFalse);
+
+      final hashedClient = _buildDirectLoaderClient(
+        indexHtml:
+            '<!DOCTYPE html><html><body> '
+            '<script src="main.foss.dart.a1b2c3d4.js?v=5.14.1"></script> '
+            '</body></html>',
+        jsPath: '/main.foss.dart.a1b2c3d4.js',
+        jsCacheControl: 'public, max-age=31536000, immutable',
+        serveStaleBootstrap: false,
+      );
+      final hashedReport = await UrlChecker(
+        'https://example.com',
+        client: hashedClient,
+        minCompressionBytes: 100000,
+      ).analyze();
+      expect(hashedReport.artifacts?.hasHashedAssets, isTrue);
+      expect(
+        hashedReport.findings,
+        contains(
+          isCheckFinding(
+            ruleId: .hashedAssetCacheHeader,
+            severity: .ok,
+            path: 'main.foss.dart.a1b2c3d4.js?v=5.14.1',
+          ),
+        ),
+      );
+
+      final bootstrapRequested = <Uri>[];
+      final withBootstrapClient = _buildDirectLoaderClient(
+        indexHtml:
+            '<!DOCTYPE html><html><body> '
+            '<script src="flutter_bootstrap.js" async></script> '
+            '<script src="main.foss.dart.js?v=5.14.1"></script> '
+            '</body></html>',
+        jsPath: '/main.foss.dart.js',
+        serveStaleBootstrap: true,
+        requestedUris: bootstrapRequested,
+      );
+      final withBootstrapReport = await UrlChecker(
+        'https://example.com',
+        client: withBootstrapClient,
+        minCompressionBytes: 100000,
+      ).analyze();
+      expect(
+        bootstrapRequested.map((Uri u) => u.path),
+        contains('/flutter_bootstrap.js'),
+      );
+      expect(
+        withBootstrapReport.findings,
+        contains(
+          isCheckFinding(
+            ruleId: .bootstrapCacheHeader,
+            severity: .ok,
+            path: 'flutter_bootstrap.js',
+          ),
+        ),
+      );
+    });
+  });
+}
+
+http.Client _buildDirectLoaderClient({
+  required String indexHtml,
+  required String jsPath,
+  required bool serveStaleBootstrap,
+  String jsCacheControl = 'max-age=0, must-revalidate',
+  List<Uri>? requestedUris,
+}) => MockClient((http.Request request) async {
+  requestedUris?.add(request.url);
+  final path = request.url.path;
+  if (path == '/index.html' || path == '/') {
+    return http.Response(
+      indexHtml,
+      request.headers['if-none-match'] == '"v1"' ? 304 : 200,
+      headers: <String, String>{
+        'cache-control': 'max-age=0, must-revalidate',
+        'etag': '"v1"',
+        'content-type': 'text/html; charset=utf-8',
+      },
+    );
+  }
+  if (serveStaleBootstrap && path == '/flutter_bootstrap.js') {
+    return http.Response(
+      '_flutter.buildConfig = {"builds":[{"compileTarget":"dart2js", '
+      '"mainJsPath":"main.dart.js"}]};',
+      200,
+      headers: <String, String>{
+        'cache-control': 'max-age=0, must-revalidate',
+        'content-type': 'application/javascript',
+      },
+    );
+  }
+  if (path == jsPath) {
+    return http.Response(
+      'console.log("custom dart2js");',
+      200,
+      headers: <String, String>{
+        'cache-control': jsCacheControl,
+        'content-type': 'application/javascript',
+      },
+    );
+  }
+  if (path == '/assets/AssetManifest.bin.json') {
+    return http.Response(
+      '{}',
+      200,
+      headers: <String, String>{
+        'cache-control': 'max-age=0, must-revalidate',
+        'content-type': 'application/json',
+      },
+    );
+  }
+  return http.Response(
+    'Not Found',
+    404,
+    headers: <String, String>{'cache-control': 'max-age=0, must-revalidate'},
+  );
+});
 
 http.Client _buildBootstrapClient({
   required String bootstrapBody,

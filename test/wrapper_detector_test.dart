@@ -97,5 +97,111 @@ void main() {
       expect(result.hasFlutterBootstrap, isFalse);
       expect(result.iframes, isEmpty);
     });
+
+    test('detects custom-named direct *.dart.js script tags as standalone', () {
+      const html = '''
+<!DOCTYPE html>
+<html>
+<body>
+  <script src="https://demo.example/js/pdf.min.js"></script>
+  <script defer src="main.foss.dart.js?v=5.14.1" type="application/javascript"></script>
+</body>
+</html>
+''';
+      final result = WrapperDetector.detect(html);
+      expect(result.kind, WrapperKind.standalone);
+      expect(result.needsTier1WrapperResolution, isFalse);
+      expect(result.hasFlutterBootstrap, isFalse);
+      expect(result.hasFlutterJs, isTrue);
+      expect(result.directDartJsPath, 'main.foss.dart.js?v=5.14.1');
+      expect(result.directLegacyDartJsPath, 'main.foss.dart.js?v=5.14.1');
+
+      const hashedHtml = '''
+<!DOCTYPE html>
+<html>
+<body>
+  <script src="./sub/app.dart.5f77f974.js?v=2#boot"></script>
+</body>
+</html>
+''';
+      final hashed = WrapperDetector.detect(hashedHtml);
+      expect(hashed.kind, WrapperKind.standalone);
+      expect(hashed.hasFlutterJs, isTrue);
+      expect(hashed.directDartJsPath, 'sub/app.dart.5f77f974.js?v=2');
+      expect(hashed.directLegacyDartJsPath, 'sub/app.dart.5f77f974.js?v=2');
+
+      const bootstrapAndCustom = '''
+<!DOCTYPE html>
+<html>
+<body>
+  <script src="flutter_bootstrap.js" async></script>
+  <script src="main.foss.dart.js?v=5.14.1"></script>
+</body>
+</html>
+''';
+      final withBootstrap = WrapperDetector.detect(bootstrapAndCustom);
+      expect(withBootstrap.hasFlutterBootstrap, isTrue);
+      expect(withBootstrap.directLegacyDartJsPath, isNull);
+    });
+
+    test('detects window.flutterConfiguration and flutter_service_worker.js as '
+        'standalone', () {
+      const configHtml = '''
+<!DOCTYPE html>
+<html>
+<head>
+  <script>
+    window.flutterConfiguration = { canvasKitBaseUrl: "/canvaskit/" };
+  </script>
+</head>
+<body></body>
+</html>
+''';
+      final configResult = WrapperDetector.detect(configHtml);
+      expect(configResult.kind, WrapperKind.standalone);
+      expect(configResult.needsTier1WrapperResolution, isFalse);
+      expect(configResult.hasFlutterJs, isTrue);
+      expect(configResult.directDartJsPath, isNull);
+
+      const swHtml = '''
+<!DOCTYPE html>
+<html>
+<body>
+  <script>
+    navigator.serviceWorker.register('flutter_service_worker.js?v=5.14.1');
+  </script>
+</body>
+</html>
+''';
+      final swResult = WrapperDetector.detect(swHtml);
+      expect(swResult.kind, WrapperKind.standalone);
+      expect(swResult.needsTier1WrapperResolution, isFalse);
+      expect(swResult.hasFlutterJs, isTrue);
+      expect(swResult.directDartJsPath, isNull);
+    });
+
+    test('ignores non-Dart scripts, data-src, unsafe schemes, and commented '
+        'custom loaders', () {
+      const html = '''
+<!DOCTYPE html>
+<html>
+<body>
+  <!-- <script src="main.foss.dart.js?v=5.14.1"></script> -->
+  <!-- window.flutterConfiguration = {}; -->
+  <!-- navigator.serviceWorker.register('flutter_service_worker.js'); -->
+  <script src="js/pdf.min.js"></script>
+  <script src="dart.js"></script>
+  <script src="main.foss.dart.js.map"></script>
+  <script data-src="main.foss.dart.js"></script>
+  <script src="javascript:main.foss.dart.js"></script>
+</body>
+</html>
+''';
+      final result = WrapperDetector.detect(html);
+      expect(result.kind, WrapperKind.unknown);
+      expect(result.needsTier1WrapperResolution, isTrue);
+      expect(result.hasFlutterJs, isFalse);
+      expect(result.directDartJsPath, isNull);
+    });
   });
 }

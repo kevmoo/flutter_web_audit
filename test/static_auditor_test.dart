@@ -244,6 +244,126 @@ _flutter.buildConfig = {
       );
     });
 
+    test('audits custom-named direct JS loader without F-02 and ignores stale '
+        'unused flutter_bootstrap.js on disk', () async {
+      final requestedPaths = <String>[];
+      final requestedQueries = <String, String>{};
+      server = (await HttpServer.bind(InternetAddress.loopbackIPv4, 0))
+        ..listen((HttpRequest req) async {
+          final path = req.uri.path;
+          requestedPaths.add(path);
+          if (req.uri.query.isNotEmpty) {
+            requestedQueries[path] = req.uri.query;
+          }
+          if (path == '/' || path == '/index.html') {
+            if (req.headers.value('if-none-match') == '"inv-v1"') {
+              req.response.statusCode = 304;
+              await req.response.close();
+              return;
+            }
+            req.response.headers
+              ..set('content-type', 'text/html; charset=utf-8')
+              ..set('cache-control', 'max-age=0, must-revalidate')
+              ..set('etag', '"inv-v1"');
+            req.response.write('''
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script>
+    window.flutterConfiguration = { canvasKitBaseUrl: "/canvaskit/" };
+  </script>
+</head>
+<body>
+  <script>
+    navigator.serviceWorker.register('flutter_service_worker.js?v=5.14.1');
+  </script>
+  <script defer src="main.foss.dart.js?v=5.14.1" type="application/javascript"></script>
+</body>
+</html>
+''');
+          } else if (path == '/flutter_bootstrap.js') {
+            req.response.headers
+              ..set('content-type', 'application/javascript')
+              ..set('cache-control', 'max-age=0, must-revalidate');
+            req.response.write(
+              '_flutter.buildConfig = {"builds":[{"compileTarget":"dart2js", '
+              '"mainJsPath":"main.dart.js"}]};',
+            );
+          } else if (path == '/main.foss.dart.js') {
+            _writeCompressed(
+              req,
+              utf8.encode('console.log("foss"); // ${'x' * 2048}'),
+              'application/javascript',
+              'max-age=0, must-revalidate',
+            );
+          } else if (path == '/assets/AssetManifest.bin.json') {
+            req.response.headers
+              ..set('content-type', 'application/json')
+              ..set('cache-control', 'max-age=0, must-revalidate');
+            req.response.write('{}');
+          } else {
+            req.response
+              ..statusCode = 404
+              ..headers.set('cache-control', 'no-cache');
+          }
+          await req.response.close();
+        });
+
+      final auditor = StaticAuditor(allowPrivateIps: true);
+      addTearDown(auditor.close);
+
+      final report = await auditor.audit('http://127.0.0.1:${server.port}/');
+      expect(report.wrapperKind, 'standalone');
+      expect(report.needsTier1WrapperResolution, isFalse);
+      expect(report.hasFailures, isFalse);
+      expect(report.cachingPosture, CachingPosture.optimizable);
+      expect(report.buildConfig?.hasDart2Js, isTrue);
+      expect(report.buildConfig?.hasDart2Wasm, isFalse);
+      expect(report.buildConfig?.compileTargets, <String>['dart2js']);
+      expect(report.buildConfig?.canvasKitBaseUrl, '/canvaskit/');
+      expect(report.buildConfig?.usesGstaticCanvasKitCdn, isFalse);
+      expect(requestedPaths, isNot(contains('/flutter_bootstrap.js')));
+      expect(requestedPaths, isNot(contains('/main.dart.js')));
+      expect(requestedQueries, containsPair('/main.foss.dart.js', 'v=5.14.1'));
+      expect(
+        report.payloadSizes,
+        contains(
+          isA<PayloadSizeEntry>()
+              .having(
+                (PayloadSizeEntry e) => e.path,
+                'path',
+                'main.foss.dart.js?v=5.14.1',
+              )
+              .having((PayloadSizeEntry e) => e.kind, 'kind', 'js')
+              .having(
+                (PayloadSizeEntry e) => e.decodedBytes,
+                'decodedBytes',
+                greaterThan(0),
+              ),
+        ),
+      );
+      expect(
+        report.findings,
+        contains(isAuditFinding(id: .wasmBuildTarget, severity: .warn)),
+      );
+      expect(
+        report.findings,
+        isNot(
+          contains(
+            isAuditFinding().having(
+              (AuditFinding f) => f.id,
+              'id',
+              isIn(const <FindingId>{
+                .bootstrapCacheHeader,
+                .wrapperNeedsTier1,
+              }),
+            ),
+          ),
+        ),
+      );
+    });
+
     test('fails with HTTP-01 and needsTier1WrapperResolution=false on 404 '
         'landing URL', () async {
       server = (await HttpServer.bind(InternetAddress.loopbackIPv4, 0))

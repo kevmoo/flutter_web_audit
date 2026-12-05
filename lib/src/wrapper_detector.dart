@@ -34,9 +34,15 @@ final class const WrapperDetectionResult({
   required final int rocketLoaderRewrittenScripts,
   required final List<IframeEmbedInfo> iframes,
   final String? spaShellHint,
+  final String? directDartJsPath,
 }) {
   bool get hasStandaloneFlutterSignals =>
       hasFlutterBootstrap || hasFlutterJs || hasInlineBuildConfig;
+
+  /// Direct `*.dart(.<hash>)?.js` entrypoint from `<script src=...>` when
+  /// landing HTML does not reference `flutter_bootstrap.js`.
+  String? get directLegacyDartJsPath =>
+      hasFlutterBootstrap ? null : directDartJsPath;
 
   Map<String, Object?> toJson() => <String, Object?>{
     'kind': kind.wireName,
@@ -63,10 +69,21 @@ final class WrapperDetector {
     caseSensitive: false,
   );
   static final RegExp _flutterJsPattern = RegExp(
-    r'''(?:src\s*=\s*["'][^"']*flutter\.js|'''
-    r'main\.dart(?:\.[0-9a-f]{8,64})?\.js)',
+    r'''(?:(?:^|\s)src\s*=\s*["'][^"']*flutter\.js|'''
+    r'main\.dart(?:\.[0-9a-f]{8,64})?\.js|'
+    r'\bwindow\.flutterConfiguration\b|'
+    r'\bflutter_service_worker\.js\b)',
     caseSensitive: false,
   );
+  static final RegExp _scriptTagPattern = RegExp(
+    r'<script\b([^>]*)>',
+    caseSensitive: false,
+  );
+  static final RegExp _dartJsPathPattern = RegExp(
+    r'(?:^|/)[^/]+\.dart(?:\.[0-9a-f]{8,64})?\.js$',
+    caseSensitive: false,
+  );
+  static final RegExp _leadingDotSlashPattern = RegExp(r'^(?:\./)+');
   static final RegExp _buildConfigPattern = RegExp(r'_flutter\.buildConfig');
   static final RegExp _rocketLoaderScriptPattern = RegExp(
     r'rocket-loader(?:\.min)?\.js',
@@ -82,7 +99,7 @@ final class WrapperDetector {
     caseSensitive: false,
   );
   static final RegExp _srcAttrPattern = RegExp(
-    r'''\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))''',
+    r'''(?:^|\s)src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))''',
     caseSensitive: false,
   );
   static final RegExp _loadingAttrPattern = RegExp(
@@ -105,7 +122,9 @@ final class WrapperDetector {
   static WrapperDetectionResult detect(String html) {
     final cleaned = html.replaceAll(_htmlCommentPattern, '');
     final hasBootstrap = _bootstrapPattern.hasMatch(cleaned);
-    final hasFlutterJs = _flutterJsPattern.hasMatch(cleaned);
+    final directDartJsPath = _extractDirectDartJsPath(cleaned);
+    final hasFlutterJs =
+        directDartJsPath != null || _flutterJsPattern.hasMatch(cleaned);
     final hasBuildConfig = _buildConfigPattern.hasMatch(cleaned);
     final rewrittenScripts = _rocketLoaderTypePattern
         .allMatches(cleaned)
@@ -133,7 +152,35 @@ final class WrapperDetector {
       rocketLoaderRewrittenScripts: rewrittenScripts,
       iframes: iframes,
       spaShellHint: spaHint,
+      directDartJsPath: directDartJsPath,
     );
+  }
+
+  static String? _extractDirectDartJsPath(String html) {
+    for (final match in _scriptTagPattern.allMatches(html)) {
+      final attrs = match.group(1) ?? '';
+      final rawSrc = _extractAttr(_srcAttrPattern, attrs)?.trim();
+      if (rawSrc == null || rawSrc.isEmpty) continue;
+      final normalized = _normalizeDirectDartJsSrc(rawSrc);
+      if (normalized != null) return normalized;
+    }
+    return null;
+  }
+
+  static String? _normalizeDirectDartJsSrc(String rawSrc) {
+    final unescaped = rawSrc.replaceAll('&amp;', '&');
+    final parsed = Uri.tryParse(unescaped);
+    if (parsed == null) return null;
+    if (parsed.hasScheme) {
+      final scheme = parsed.scheme.toLowerCase();
+      if (scheme != 'http' && scheme != 'https') return null;
+    }
+    if (!_dartJsPathPattern.hasMatch(parsed.path)) return null;
+    final hashIdx = unescaped.indexOf('#');
+    final withoutFragment = hashIdx == -1
+        ? unescaped
+        : unescaped.substring(0, hashIdx);
+    return withoutFragment.replaceFirst(_leadingDotSlashPattern, '');
   }
 
   static WrapperKind _classifyKind({

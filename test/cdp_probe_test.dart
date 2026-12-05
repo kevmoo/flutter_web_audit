@@ -143,6 +143,126 @@ void main() {
       expect(nonFlutter.hasFlutterView, isFalse);
       expect(nonFlutter.isSoftwareRenderer, isFalse);
     });
+
+    test('classifies custom-named *.dart.js entrypoints as dart2js and '
+        'app_code', () {
+      const rawCanvasKit = <Object?, Object?>{
+        'hasFlutterView': true,
+        'hasCanvas': true,
+        'hasCanvasKit': true,
+        'hasFlutterConfiguration': true,
+      };
+      final customFp = RuntimeFingerprint.fromRawMap(
+        rawCanvasKit,
+        loadedUrls: const <String>[
+          'https://demo.invoiceninja.com/main.foss.dart.js?v=5.14.1',
+        ],
+      );
+      expect(customFp.compileTarget, 'dart2js');
+
+      final hashedFp = RuntimeFingerprint.fromRawMap(
+        rawCanvasKit,
+        loadedUrls: const <String>[
+          'https://app.example/sub/APP.DART.5F77F974.JS?v=2',
+        ],
+      );
+      expect(hashedFp.compileTarget, 'dart2js');
+
+      final nonDartFp = RuntimeFingerprint.fromRawMap(
+        rawCanvasKit,
+        loadedUrls: const <String>[
+          'https://app.example/dart.js',
+          'https://app.example/main.foss.dart.js.map',
+          'https://app.example/js/pdf.min.js',
+        ],
+      );
+      expect(nonDartFp.compileTarget, 'unknown');
+
+      final customAppJs =
+          CdpNetworkRecord(
+              requestId: '1',
+              url: 'https://demo.invoiceninja.com/main.foss.dart.js?v=5.14.1',
+              method: 'GET',
+            )
+            ..mimeType = 'application/javascript'
+            ..encodedDataLength = 3959891;
+      final hashedAppJs =
+          CdpNetworkRecord(
+              requestId: '2',
+              url: 'https://app.example/sub/app.dart.5f77f974.js',
+              method: 'GET',
+            )
+            ..mimeType = 'application/javascript'
+            ..encodedDataLength = 500000;
+      final thirdPartyJs =
+          CdpNetworkRecord(
+              requestId: '3',
+              url: 'https://demo.invoiceninja.com/js/pdf.min.js',
+              method: 'GET',
+            )
+            ..mimeType = 'application/javascript'
+            ..encodedDataLength = 400000;
+      final plainDartJs =
+          CdpNetworkRecord(
+              requestId: '4',
+              url: 'https://app.example/dart.js',
+              method: 'GET',
+            )
+            ..mimeType = 'application/javascript'
+            ..encodedDataLength = 100000;
+
+      final top = extractTopColdAssets(<CdpNetworkRecord>[
+        customAppJs,
+        hashedAppJs,
+        thirdPartyJs,
+        plainDartJs,
+      ], 4959891);
+      final byPath = <String, TopColdAsset>{for (final a in top) a.path: a};
+      expect(
+        byPath,
+        containsPair(
+          '/main.foss.dart.js',
+          isA<TopColdAsset>().having(
+            (TopColdAsset a) => a.category,
+            'category',
+            'app_code',
+          ),
+        ),
+      );
+      expect(
+        byPath,
+        containsPair(
+          '/sub/app.dart.5f77f974.js',
+          isA<TopColdAsset>().having(
+            (TopColdAsset a) => a.category,
+            'category',
+            'app_code',
+          ),
+        ),
+      );
+      expect(
+        byPath,
+        containsPair(
+          '/js/pdf.min.js',
+          isA<TopColdAsset>().having(
+            (TopColdAsset a) => a.category,
+            'category',
+            'script',
+          ),
+        ),
+      );
+      expect(
+        byPath,
+        containsPair(
+          '/dart.js',
+          isA<TopColdAsset>().having(
+            (TopColdAsset a) => a.category,
+            'category',
+            'script',
+          ),
+        ),
+      );
+    });
   });
 
   group('Pure-Dart detectors (stutter, keyboard trap, duplicate URLs)', () {
