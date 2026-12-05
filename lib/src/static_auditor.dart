@@ -9,6 +9,12 @@ import 'url_checker.dart';
 import 'wasm_inspector.dart';
 import 'wrapper_detector.dart';
 
+typedef _SourceMapCandidate = ({
+  String artifactPath,
+  String rawUrl,
+  bool speculative,
+});
+
 /// Tier 0 pure-HTTP static auditor for deployed Flutter web applications.
 final class StaticAuditor {
   StaticAuditor({
@@ -1153,10 +1159,14 @@ final class StaticAuditor {
     required FetchedResponse? jsResp,
     required List<AuditFinding> findings,
   }) async {
-    final candidates = <(String artifactPath, String rawUrl)>[];
+    final candidates = <_SourceMapCandidate>[];
     final wasmMap = wasmInspection?.sourceMappingUrl;
     if (wasmMap != null && parsed.mainWasmPath != null) {
-      candidates.add((parsed.mainWasmPath!, wasmMap));
+      candidates.add((
+        artifactPath: parsed.mainWasmPath!,
+        rawUrl: wasmMap,
+        speculative: false,
+      ));
     }
     _addJsSourceMapCandidate(parsed.jsSupportRuntimePath, mjsResp, candidates);
     _addJsSourceMapCandidate(parsed.mainJsPath, jsResp, candidates);
@@ -1165,26 +1175,35 @@ final class StaticAuditor {
       bootstrapBody,
       candidates,
     );
+    _addSpeculativeSourceMapCandidate(parsed.mainWasmPath, candidates);
+    _addSpeculativeSourceMapCandidate(parsed.mainJsPath, candidates);
 
     final probes = <SourceMapProbe>[];
-    final reachableProbes = <SourceMapProbe>[];
     final seenResolved = <String>{};
-    for (final (artifactPath, rawUrl) in candidates) {
+    for (final (:artifactPath, :rawUrl, :speculative) in candidates) {
       if (rawUrl.startsWith('data:')) continue;
       final resolvedUri = _tryResolveSourceMapUri(
         baseUri,
         artifactPath,
         rawUrl,
       );
-      if (resolvedUri == null) continue;
-      if (!seenResolved.add(resolvedUri.toString())) continue;
-      final probe = await _headSourceMap(artifactPath, rawUrl, resolvedUri);
-      probes.add(probe);
-      if (probe.reachable) {
-        reachableProbes.add(probe);
+      if (resolvedUri == null || !seenResolved.add(resolvedUri.toString())) {
+        continue;
+      }
+      final probe = await _headSourceMap(
+        artifactPath,
+        rawUrl,
+        resolvedUri,
+        speculative: speculative,
+      );
+      if (probe != null) {
+        probes.add(probe);
       }
     }
-    _recordReachableSourceMapFindings(reachableProbes, findings);
+    _recordReachableSourceMapFindings(
+      probes.where((SourceMapProbe p) => p.reachable).toList(),
+      findings,
+    );
     return probes;
   }
 
@@ -1258,7 +1277,7 @@ final class StaticAuditor {
   static void _addJsSourceMapCandidate(
     String? relPath,
     FetchedResponse? resp,
-    List<(String, String)> into,
+    List<_SourceMapCandidate> into,
   ) {
     if (relPath == null || resp == null || resp.statusCode != 200) return;
     _addBodySourceMapCandidate(relPath, resp.body, into);
@@ -1267,7 +1286,7 @@ final class StaticAuditor {
   static void _addBodySourceMapCandidate(
     String relPath,
     String body,
-    List<(String, String)> into,
+    List<_SourceMapCandidate> into,
   ) {
     if (body.isEmpty) return;
     final tailStart = body.length > 65536 ? body.length - 16384 : 0;
@@ -1276,22 +1295,50 @@ final class StaticAuditor {
     if (matches.isEmpty) return;
     final url = matches.last.group(1)?.trim();
     if (url != null && url.isNotEmpty) {
-      into.add((relPath, url));
+      into.add((artifactPath: relPath, rawUrl: url, speculative: false));
     }
   }
 
-  Future<SourceMapProbe> _headSourceMap(
+  static void _addSpeculativeSourceMapCandidate(
+    String? artifactPath,
+    List<_SourceMapCandidate> into,
+  ) {
+    if (artifactPath == null ||
+        into.any((_SourceMapCandidate c) => c.artifactPath == artifactPath)) {
+      return;
+    }
+    final path = Uri.tryParse(artifactPath)?.path;
+    if (path == null || path.isEmpty || path.endsWith('/')) return;
+    final slashIndex = path.lastIndexOf('/');
+    final fileName = slashIndex == -1 ? path : path.substring(slashIndex + 1);
+    if (fileName.endsWith('.map')) return;
+    into.add((
+      artifactPath: artifactPath,
+      rawUrl: '$fileName.map',
+      speculative: true,
+    ));
+  }
+
+  Future<SourceMapProbe?> _headSourceMap(
     String artifactPath,
     String rawSourceMapUrl,
-    Uri resolvedUri,
-  ) async {
+    Uri resolvedUri, {
+    required bool speculative,
+  }) async {
     try {
       final headResp = await _fetcher.head(resolvedUri);
-      final reachable =
+      final headReachable =
           headResp.statusCode == 200 &&
           !_isHtmlContentType(headResp.contentType);
-      final leakedPrefix = reachable
-          ? await _detectSourceMapPathLeak(resolvedUri)
+      final prefixBody = headReachable
+          ? await _fetchSourceMapPrefix(resolvedUri)
+          : null;
+      final reachable = speculative
+          ? prefixBody != null && _looksLikeSourceMapPrefix(prefixBody)
+          : headReachable;
+      if (speculative && !reachable) return null;
+      final leakedPrefix = prefixBody != null
+          ? _localPathLeakPattern.firstMatch(prefixBody)?.group(0)
           : null;
       return SourceMapProbe(
         artifactPath: artifactPath,
@@ -1304,24 +1351,32 @@ final class StaticAuditor {
         leakedPathPrefix: leakedPrefix,
       );
     } on Exception {
-      return SourceMapProbe(
-        artifactPath: artifactPath,
-        sourceMappingUrl: rawSourceMapUrl,
-        resolvedUrl: resolvedUri.toString(),
-        reachable: false,
-      );
+      return speculative
+          ? null
+          : SourceMapProbe(
+              artifactPath: artifactPath,
+              sourceMappingUrl: rawSourceMapUrl,
+              resolvedUrl: resolvedUri.toString(),
+              reachable: false,
+            );
     }
   }
 
-  Future<String?> _detectSourceMapPathLeak(Uri resolvedUri) async {
+  Future<String?> _fetchSourceMapPrefix(Uri resolvedUri) async {
     try {
       final prefix = await _fetcher.fetchPrefix(resolvedUri);
       if (prefix.statusCode != 200 && prefix.statusCode != 206) return null;
-      final match = _localPathLeakPattern.firstMatch(prefix.body);
-      return match?.group(0);
+      return prefix.body;
     } on Exception {
       return null;
     }
+  }
+
+  static bool _looksLikeSourceMapPrefix(String prefix) {
+    final trimmed = prefix.trimLeft();
+    return trimmed.startsWith('{') &&
+        trimmed.contains('"version"') &&
+        (trimmed.contains('"sources"') || trimmed.contains('"mappings"'));
   }
 
   static bool _isHtmlContentType(String? contentType) {

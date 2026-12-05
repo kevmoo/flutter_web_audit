@@ -635,7 +635,334 @@ _flutter.buildConfig = {
         );
       },
     );
+
+    test('probes orphaned JS and Wasm source maps without sourceMappingURL '
+        'and detects /home/ path leaks', () async {
+      final mapGetCounts = <String, int>{};
+      server = await _startOrphanedSourceMapServer(
+        bootstrapJs: _dualBuildBootstrap,
+        wasmBytes: _buildSyntheticWasm(includeJsStringImport: true),
+        mapResponses: const <String, _MapResponse>{
+          '/main.dart.wasm.map': (
+            contentType: 'application/json',
+            body: '{"version":3,"sources":["/home/ci/app/lib/main.dart"]}',
+          ),
+          '/main.dart.js.map': (
+            contentType: 'application/json',
+            body: '{"version":3,"mappings":"AAAA"}',
+          ),
+        },
+        mapGetCounts: mapGetCounts,
+      );
+
+      final auditor = StaticAuditor(allowPrivateIps: true);
+      addTearDown(auditor.close);
+
+      final report = await auditor.audit('http://127.0.0.1:${server.port}/');
+      expect(
+        report.sourceMaps,
+        unorderedEquals(<Matcher>[
+          _isSourceMapProbe(
+            artifactPath: 'main.dart.wasm',
+            sourceMappingUrl: 'main.dart.wasm.map',
+            reachable: true,
+            leaksLocalPaths: true,
+            leakedPathPrefix: '/home/',
+          ),
+          _isSourceMapProbe(
+            artifactPath: 'main.dart.js',
+            sourceMappingUrl: 'main.dart.js.map',
+            reachable: true,
+            leaksLocalPaths: false,
+          ),
+        ]),
+      );
+      expect(
+        report.findings,
+        contains(
+          isAuditFinding(
+            id: .publicSourceMaps,
+            severity: .warn,
+            owner: .app,
+            title: contains('2 files'),
+            detail: allOf(
+              contains('main.dart.wasm.map'),
+              contains('main.dart.js.map'),
+              contains('/home/'),
+            ),
+          ),
+        ),
+      );
+      expect(mapGetCounts, const <String, int>{
+        '/main.dart.wasm.map': 1,
+        '/main.dart.js.map': 1,
+      });
+    });
+
+    test(
+      'omits speculative 404 source map probes from report.sourceMaps',
+      () async {
+        final headPaths = <String>[];
+        final mapGetCounts = <String, int>{};
+        server = await _startOrphanedSourceMapServer(
+          bootstrapJs: _dualBuildBootstrap,
+          wasmBytes: _buildSyntheticWasm(includeJsStringImport: true),
+          headPaths: headPaths,
+          mapGetCounts: mapGetCounts,
+        );
+
+        final auditor = StaticAuditor(allowPrivateIps: true);
+        addTearDown(auditor.close);
+
+        final report = await auditor.audit('http://127.0.0.1:${server.port}/');
+        expect(
+          headPaths,
+          containsAll(const <String>[
+            '/main.dart.wasm.map',
+            '/main.dart.js.map',
+          ]),
+        );
+        expect(mapGetCounts, isEmpty);
+        expect(report.sourceMaps, isEmpty);
+        expect(
+          report.findings,
+          isNot(contains(isAuditFinding(id: .publicSourceMaps))),
+        );
+      },
+    );
+
+    test('strips query and fragment before speculative .map probe', () async {
+      const bootstrap = '''
+_flutter.buildConfig = {
+  "engineRevision": "abc123",
+  "builds": [
+    {
+      "compileTarget": "dart2wasm",
+      "renderer": "skwasm",
+      "mainWasmPath": "sub/main.dart.wasm?rev=42#s1",
+      "jsSupportRuntimePath": "main.dart.mjs"
+    },
+    {
+      "compileTarget": "dart2js",
+      "renderer": "canvaskit",
+      "mainJsPath": "main.dart.js?v=1.2.3"
+    }
+  ]
+};
+''';
+      server = await _startOrphanedSourceMapServer(
+        bootstrapJs: bootstrap,
+        wasmBytes: _buildSyntheticWasm(includeJsStringImport: true),
+        mapResponses: const <String, _MapResponse>{
+          '/sub/main.dart.wasm.map': (
+            contentType: 'application/json',
+            body: '{"version":3,"sources":["lib/main.dart"]}',
+          ),
+          '/main.dart.js.map': (
+            contentType: 'application/json',
+            body: '{"version":3,"sources":["lib/main.dart"]}',
+          ),
+        },
+      );
+
+      final auditor = StaticAuditor(allowPrivateIps: true);
+      addTearDown(auditor.close);
+
+      final report = await auditor.audit('http://127.0.0.1:${server.port}/');
+      expect(
+        report.sourceMaps,
+        unorderedEquals(<Matcher>[
+          _isSourceMapProbe(
+            artifactPath: 'sub/main.dart.wasm?rev=42#s1',
+            sourceMappingUrl: 'main.dart.wasm.map',
+            resolvedUrl: endsWith('/sub/main.dart.wasm.map'),
+            reachable: true,
+          ),
+          _isSourceMapProbe(
+            artifactPath: 'main.dart.js?v=1.2.3',
+            sourceMappingUrl: 'main.dart.js.map',
+            resolvedUrl: endsWith('/main.dart.js.map'),
+            reachable: true,
+          ),
+        ]),
+      );
+      expect(
+        report.findings,
+        contains(isAuditFinding(id: .publicSourceMaps, severity: .warn)),
+      );
+    });
+
+    test(
+      'ignores non-sourcemap HTTP 200 responses for speculative .map probes',
+      () async {
+        final mapGetCounts = <String, int>{};
+        server = await _startOrphanedSourceMapServer(
+          bootstrapJs: _dualBuildBootstrap,
+          wasmBytes: _buildSyntheticWasm(includeJsStringImport: true),
+          mapResponses: const <String, _MapResponse>{
+            '/main.dart.wasm.map': (
+              contentType: 'text/plain',
+              body: 'Not found',
+            ),
+            '/main.dart.js.map': (
+              contentType: 'application/json',
+              body: '{"error":"not found"}',
+            ),
+          },
+          mapGetCounts: mapGetCounts,
+        );
+
+        final auditor = StaticAuditor(allowPrivateIps: true);
+        addTearDown(auditor.close);
+
+        final report = await auditor.audit('http://127.0.0.1:${server.port}/');
+        expect(mapGetCounts, const <String, int>{
+          '/main.dart.wasm.map': 1,
+          '/main.dart.js.map': 1,
+        });
+        expect(report.sourceMaps, isEmpty);
+        expect(
+          report.findings,
+          isNot(contains(isAuditFinding(id: .publicSourceMaps))),
+        );
+      },
+    );
   });
+}
+
+const String _dualBuildBootstrap = '''
+_flutter.buildConfig = {
+  "engineRevision": "abc123",
+  "builds": [
+    {
+      "compileTarget": "dart2wasm",
+      "renderer": "skwasm",
+      "mainWasmPath": "main.dart.wasm",
+      "jsSupportRuntimePath": "main.dart.mjs"
+    },
+    {
+      "compileTarget": "dart2js",
+      "renderer": "canvaskit",
+      "mainJsPath": "main.dart.js"
+    }
+  ]
+};
+''';
+
+typedef _MapResponse = ({String contentType, String body});
+
+TypeMatcher<SourceMapProbe> _isSourceMapProbe({
+  String? artifactPath,
+  String? sourceMappingUrl,
+  Object? resolvedUrl,
+  bool? reachable,
+  bool? leaksLocalPaths,
+  Object? leakedPathPrefix,
+}) {
+  var matcher = isA<SourceMapProbe>();
+  if (artifactPath != null) {
+    matcher = matcher.having(
+      (SourceMapProbe s) => s.artifactPath,
+      'artifactPath',
+      artifactPath,
+    );
+  }
+  if (sourceMappingUrl != null) {
+    matcher = matcher.having(
+      (SourceMapProbe s) => s.sourceMappingUrl,
+      'sourceMappingUrl',
+      sourceMappingUrl,
+    );
+  }
+  if (resolvedUrl != null) {
+    matcher = matcher.having(
+      (SourceMapProbe s) => s.resolvedUrl,
+      'resolvedUrl',
+      resolvedUrl,
+    );
+  }
+  if (reachable != null) {
+    matcher = matcher.having(
+      (SourceMapProbe s) => s.reachable,
+      'reachable',
+      reachable,
+    );
+  }
+  if (leaksLocalPaths != null) {
+    matcher = matcher.having(
+      (SourceMapProbe s) => s.leaksLocalPaths,
+      'leaksLocalPaths',
+      leaksLocalPaths,
+    );
+  }
+  if (leakedPathPrefix != null) {
+    matcher = matcher.having(
+      (SourceMapProbe s) => s.leakedPathPrefix,
+      'leakedPathPrefix',
+      leakedPathPrefix,
+    );
+  }
+  return matcher;
+}
+
+Future<HttpServer> _startOrphanedSourceMapServer({
+  required String bootstrapJs,
+  required Uint8List wasmBytes,
+  Map<String, _MapResponse> mapResponses = const <String, _MapResponse>{},
+  List<String>? headPaths,
+  Map<String, int>? mapGetCounts,
+}) async {
+  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  server.listen(
+    (HttpRequest req) => _handleOrphanedMapRequest(
+      req,
+      bootstrapJs: bootstrapJs,
+      wasmBytes: wasmBytes,
+      mapResponses: mapResponses,
+      headPaths: headPaths,
+      mapGetCounts: mapGetCounts,
+    ),
+  );
+  return server;
+}
+
+Future<void> _handleOrphanedMapRequest(
+  HttpRequest req, {
+  required String bootstrapJs,
+  required Uint8List wasmBytes,
+  required Map<String, _MapResponse> mapResponses,
+  required List<String>? headPaths,
+  required Map<String, int>? mapGetCounts,
+}) async {
+  final path = req.uri.path;
+  if (req.method == 'HEAD') {
+    headPaths?.add(path);
+  }
+  if (path == '/' || path == '/index.html') {
+    _writeFixtureIndex(req, coopCoep: true);
+  } else if (path == '/flutter_bootstrap.js') {
+    req.response.headers.set('content-type', 'text/javascript');
+    req.response.write(bootstrapJs);
+  } else if (path.endsWith('.wasm')) {
+    req.response.headers.set('content-type', 'application/wasm');
+    req.response.add(wasmBytes);
+  } else if (path.endsWith('.js') || path.endsWith('.mjs')) {
+    req.response.headers.set('content-type', 'text/javascript');
+    req.response.write('export const ok = 1;');
+  } else if (req.uri.query.isEmpty && mapResponses.containsKey(path)) {
+    final entry = mapResponses[path]!;
+    final bodyBytes = utf8.encode(entry.body);
+    req.response.headers.set('content-type', entry.contentType);
+    if (req.method == 'HEAD') {
+      req.response.headers.contentLength = bodyBytes.length;
+    } else {
+      mapGetCounts?[path] = (mapGetCounts[path] ?? 0) + 1;
+      req.response.add(bodyBytes);
+    }
+  } else {
+    req.response.statusCode = 404;
+  }
+  await req.response.close();
 }
 
 Future<void> _handleGitHubPagesGzipRequest(
