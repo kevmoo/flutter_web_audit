@@ -381,11 +381,7 @@ List<UnlabeledInteractiveControl> findUnlabeledInteractiveControls(
     final role = _unlabeledFocusableInteractiveRole(node);
     if (role == null) continue;
     final nodeId = _asNonEmptyString(node['nodeId']) ?? '';
-    final ancestorLabel = _findWrapperAncestorLabel(
-      nodeId,
-      indexed.byId,
-      indexed.parentById,
-    );
+    final ancestorLabel = _findWrapperAncestorLabel(nodeId, indexed);
     out.add(
       UnlabeledInteractiveControl(
         role: role,
@@ -397,8 +393,13 @@ List<UnlabeledInteractiveControl> findUnlabeledInteractiveControls(
   return out;
 }
 
-({Map<String, Map<String, Object?>> byId, Map<String, String> parentById})
-_indexAxNodes(List<Map<String, Object?>> axNodes) {
+typedef _AxTreeIndex = ({
+  Map<String, Map<String, Object?>> byId,
+  Map<String, String> parentById,
+  Map<String, int> childCountById,
+});
+
+_AxTreeIndex _indexAxNodes(List<Map<String, Object?>> axNodes) {
   final byId = <String, Map<String, Object?>>{};
   final parentById = <String, String>{};
   for (final node in axNodes) {
@@ -415,7 +416,23 @@ _indexAxNodes(List<Map<String, Object?>> axNodes) {
       }
     }
   }
-  return (byId: byId, parentById: parentById);
+  return (
+    byId: byId,
+    parentById: parentById,
+    childCountById: _countNonIgnoredChildren(byId, parentById),
+  );
+}
+
+Map<String, int> _countNonIgnoredChildren(
+  Map<String, Map<String, Object?>> byId,
+  Map<String, String> parentById,
+) {
+  final counts = <String, int>{};
+  for (final MapEntry(key: childId, value: parentId) in parentById.entries) {
+    if (byId[childId]?['ignored'] == true) continue;
+    counts[parentId] = (counts[parentId] ?? 0) + 1;
+  }
+  return counts;
 }
 
 String? _unlabeledFocusableInteractiveRole(Map<String, Object?> node) {
@@ -448,17 +465,15 @@ const int _maxWrapperChildCount = 2;
 const int _maxWrapperCollapsedLabelLength = 200;
 const int _maxWrapperLabelLength = 80;
 
-String? _findWrapperAncestorLabel(
-  String nodeId,
-  Map<String, Map<String, Object?>> byId,
-  Map<String, String> parentById,
-) {
+String? _findWrapperAncestorLabel(String nodeId, _AxTreeIndex indexed) {
   var currentId = nodeId;
   for (var depth = 0; depth < 2; depth++) {
-    final parentId = parentById[currentId];
+    final parentId = indexed.parentById[currentId];
     if (parentId == null) return null;
-    final parent = byId[parentId];
-    if (parent == null || !_isSingleControlWrapper(parent)) return null;
+    final parent = indexed.byId[parentId];
+    if (parent == null || !_isSingleControlWrapper(parentId, parent, indexed)) {
+      return null;
+    }
     final rawLabel = _extractAxValue(parent['name']);
     if (rawLabel != null) return _normalizeWrapperLabel(rawLabel);
     currentId = parentId;
@@ -466,21 +481,26 @@ String? _findWrapperAncestorLabel(
   return null;
 }
 
-bool _isSingleControlWrapper(Map<String, Object?> node) {
+bool _isSingleControlWrapper(
+  String parentId,
+  Map<String, Object?> node,
+  _AxTreeIndex indexed,
+) {
   final role = _extractAxValue(node['role'])?.toLowerCase();
   if (role == null || !_wrapperAxRoles.contains(role)) return false;
-  final childIds = node['childIds'];
-  return childIds is! List<Object?> || childIds.length <= _maxWrapperChildCount;
+  return (indexed.childCountById[parentId] ?? 0) <= _maxWrapperChildCount;
 }
 
 String? _normalizeWrapperLabel(String rawLabel) {
   final normalized = rawLabel.replaceAll(_whitespaceRunPattern, ' ').trim();
   if (normalized.length > _maxWrapperCollapsedLabelLength) return null;
-  if (normalized.length > _maxWrapperLabelLength) {
-    return '${normalized.substring(0, _maxWrapperLabelLength - 3)}...';
-  }
-  return normalized;
+  if (normalized.length <= _maxWrapperLabelLength) return normalized;
+  var end = _maxWrapperLabelLength - 3;
+  if (_isLeadSurrogate(normalized.codeUnitAt(end - 1))) end--;
+  return '${normalized.substring(0, end)}...';
 }
+
+bool _isLeadSurrogate(int codeUnit) => codeUnit >= 0xD800 && codeUnit <= 0xDBFF;
 
 List<SmallHitTarget> _extractSmallHitTargets(Object? raw) {
   if (raw is! List<Object?>) return const <SmallHitTarget>[];

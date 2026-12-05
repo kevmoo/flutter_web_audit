@@ -1231,6 +1231,112 @@ void _registerAncestorLabelTests() {
         ]);
       },
     );
+
+    test(
+      'truncates without splitting UTF-16 surrogate pairs and emits valid JSON',
+      () {
+        final splitEmoji = '${'a' * 76}\u{1F680}xyz';
+        final intactEmoji = '${'a' * 75}\u{1F680}wxyz';
+        expect(splitEmoji.length, 81);
+        expect(intactEmoji.length, 81);
+
+        final axNodes = <Map<String, Object?>>[
+          _axWrapperNode(
+            nodeId: '1',
+            name: splitEmoji,
+            childIds: const <String>['2'],
+          ),
+          _axUnlabeledButtonNode(nodeId: '2', parentId: '1'),
+          _axWrapperNode(
+            nodeId: '3',
+            name: intactEmoji,
+            childIds: const <String>['4'],
+          ),
+          _axUnlabeledButtonNode(nodeId: '4', parentId: '3'),
+        ];
+
+        final found = findUnlabeledInteractiveControls(axNodes);
+        expect(found, <Matcher>[
+          _isUnlabeledControl(
+            nodeId: '2',
+            ancestorLabel: allOf(hasLength(79), equals('${'a' * 76}...')),
+          ),
+          _isUnlabeledControl(
+            nodeId: '4',
+            ancestorLabel: allOf(
+              hasLength(80),
+              equals('${'a' * 75}\u{1F680}...'),
+            ),
+          ),
+        ]);
+
+        final encoded = jsonEncode(
+          found.map((UnlabeledInteractiveControl c) => c.toJson()).toList(),
+        );
+        expect(
+          encoded,
+          isNot(contains(RegExp(r'\\u[dD][89a-fA-F][0-9a-fA-F]{2}'))),
+        );
+        expect(jsonDecode(encoded), <Object?>[
+          containsPair('ancestor_label', '${'a' * 76}...'),
+          containsPair('ancestor_label', '${'a' * 75}\u{1F680}...'),
+        ]);
+      },
+    );
+
+    test(
+      'skips ignored aria-hidden siblings when counting wrapper children',
+      () {
+        final axNodes = <Map<String, Object?>>[
+          _axWrapperNode(
+            nodeId: '10',
+            name: 'Toggle theme',
+            childIds: const <String>['11', '12', '13'],
+          ),
+          _axUnlabeledButtonNode(nodeId: '11', parentId: '10'),
+          _axWrapperNode(
+            nodeId: '12',
+            parentId: '10',
+            ignored: true,
+            name: 'Hidden icon 1',
+          ),
+          _axWrapperNode(
+            nodeId: '13',
+            parentId: '10',
+            ignored: true,
+            name: 'Hidden icon 2',
+          ),
+        ];
+
+        final found = findUnlabeledInteractiveControls(axNodes);
+        expect(found, <Matcher>[
+          _isUnlabeledControl(nodeId: '11', ancestorLabel: 'Toggle theme'),
+        ]);
+      },
+    );
+
+    test('counts parentId-only children when parent omits childIds', () {
+      final axNodes = <Map<String, Object?>>[
+        _axWrapperNode(nodeId: '20', name: 'Outer Tooltip'),
+        _axWrapperNode(
+          nodeId: '21',
+          parentId: '20',
+          name: 'Multi-control container',
+        ),
+        _axUnlabeledButtonNode(nodeId: '22', parentId: '21'),
+        _axWrapperNode(nodeId: '23', parentId: '21', name: 'Sibling A'),
+        _axWrapperNode(nodeId: '24', parentId: '21', name: 'Sibling B'),
+        _axWrapperNode(nodeId: '30', name: 'Two-child wrapper'),
+        _axUnlabeledButtonNode(nodeId: '31', parentId: '30'),
+        _axWrapperNode(nodeId: '32', parentId: '30', name: 'Icon'),
+      ];
+
+      final found = findUnlabeledInteractiveControls(axNodes);
+      expect(found, <Matcher>[
+        _isUnlabeledControl(nodeId: '22', ancestorLabel: isNull),
+        _isUnlabeledControl(nodeId: '31', ancestorLabel: 'Two-child wrapper'),
+      ]);
+    });
   });
 }
 
@@ -1268,15 +1374,16 @@ Map<String, Object?> _axWrapperNode({
   required String nodeId,
   String? parentId,
   String role = 'generic',
+  bool ignored = false,
   required String name,
-  required List<String> childIds,
+  List<String>? childIds,
 }) => <String, Object?>{
   'nodeId': nodeId,
   'parentId': ?parentId,
-  'ignored': false,
+  'ignored': ignored,
   'role': <String, Object?>{'value': role},
   'name': <String, Object?>{'value': name},
-  'childIds': childIds,
+  'childIds': ?childIds,
 };
 
 Map<String, Object?> _axUnlabeledButtonNode({
