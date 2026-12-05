@@ -1058,8 +1058,376 @@ void main() {
     },
   );
 
+  _registerAncestorLabelTests();
   _registerRegressionTests();
 }
+
+void _registerAncestorLabelTests() {
+  group('PR-A11Y-10 wrapper ancestor label filtering & capping', () {
+    test('rejects multi-child layout containers and emits generic PR-A11Y-10 '
+        'remediation', () {
+      for (final containerRole in const <String>['generic', 'none', 'group']) {
+        final axNodes = <Map<String, Object?>>[
+          _axWrapperNode(
+            nodeId: '1',
+            name: 'Outer Tooltip',
+            childIds: const <String>['2'],
+          ),
+          _axWrapperNode(
+            nodeId: '2',
+            parentId: '1',
+            role: containerRole,
+            name: 'Benchmark controls panel',
+            childIds: const <String>['3', '4', '5'],
+          ),
+          _axUnlabeledButtonNode(nodeId: '3', parentId: '2'),
+        ];
+
+        final found = findUnlabeledInteractiveControls(axNodes);
+        expect(found, <Matcher>[
+          _isUnlabeledControl(
+            role: 'button',
+            nodeId: '3',
+            ancestorLabel: isNull,
+          ),
+        ], reason: 'Expected $containerRole with >2 children to be rejected');
+
+        final findings = _classifyUnlabeledInteractive(found);
+        expect(
+          findings,
+          contains(
+            isAuditFinding(
+              id: .probeUnlabeledInteractive,
+              owner: .app,
+              severity: .warn,
+              detail: allOf(
+                contains('role=button (empty name)'),
+                isNot(contains('wrapped by')),
+              ),
+              remediation: allOf(
+                contains('Provide an explicit accessible name'),
+                isNot(contains('outer Tooltip widget')),
+              ),
+            ),
+          ),
+        );
+      }
+    });
+
+    test('rejects huge (>200-char) container labels without climbing', () {
+      final hugeLabel = List<String>.filled(30, 'benchmark').join(' ');
+      expect(hugeLabel.length, greaterThan(200));
+
+      final axNodes = <Map<String, Object?>>[
+        _axWrapperNode(
+          nodeId: '1',
+          name: 'Outer Short',
+          childIds: const <String>['2'],
+        ),
+        _axWrapperNode(
+          nodeId: '2',
+          parentId: '1',
+          name: hugeLabel,
+          childIds: const <String>['3'],
+        ),
+        _axUnlabeledButtonNode(nodeId: '3', parentId: '2'),
+      ];
+
+      final found = findUnlabeledInteractiveControls(axNodes);
+      expect(found, <Matcher>[
+        _isUnlabeledControl(nodeId: '3', ancestorLabel: isNull),
+      ]);
+
+      final findings = _classifyUnlabeledInteractive(found);
+      expect(
+        findings,
+        contains(
+          isAuditFinding(
+            id: .probeUnlabeledInteractive,
+            remediation: allOf(
+              contains('Provide an explicit accessible name'),
+              isNot(contains('outer Tooltip widget')),
+            ),
+          ),
+        ),
+      );
+    });
+
+    test('collapses whitespace and caps surviving 81..200-char wrapper labels '
+        'to 80 chars with ellipsis', () {
+      const rawLabel =
+          '  Run   all\n\tselected   WebAssembly   vs   JavaScript\n'
+          'benchmark   suites   and   compare   startup   timings   '
+          'across   renderers  ';
+      final collapsed = rawLabel.replaceAll(RegExp(r'\s+'), ' ').trim();
+      expect(collapsed.length, inInclusiveRange(81, 200));
+
+      final axNodes = <Map<String, Object?>>[
+        _axWrapperNode(
+          nodeId: '10',
+          name: rawLabel,
+          childIds: const <String>['11', '12'],
+        ),
+        _axUnlabeledButtonNode(nodeId: '11', parentId: '10'),
+      ];
+
+      final found = findUnlabeledInteractiveControls(axNodes);
+      expect(found, <Matcher>[
+        _isUnlabeledControl(
+          ancestorLabel: allOf(
+            hasLength(80),
+            endsWith('...'),
+            equals('${collapsed.substring(0, 77)}...'),
+          ),
+        ),
+      ]);
+
+      final findings = _classifyUnlabeledInteractive(found);
+      expect(
+        findings,
+        contains(
+          isAuditFinding(
+            id: .probeUnlabeledInteractive,
+            detail: contains('wrapped by "${collapsed.substring(0, 77)}..."'),
+            remediation: contains('outer Tooltip widget'),
+          ),
+        ),
+      );
+    });
+
+    test(
+      'preserves exact 80-char and rejects 201-char collapsed boundaries',
+      () {
+        final exact80 = 'a' * 80;
+        final exact200 = 'b' * 200;
+        final over200 = 'c' * 201;
+
+        final axNodes = <Map<String, Object?>>[
+          _axWrapperNode(
+            nodeId: '1',
+            name: '  $exact80\n  ',
+            childIds: const <String>['2'],
+          ),
+          _axUnlabeledButtonNode(nodeId: '2', parentId: '1'),
+          _axWrapperNode(
+            nodeId: '3',
+            name: exact200,
+            childIds: const <String>['4'],
+          ),
+          _axUnlabeledButtonNode(nodeId: '4', parentId: '3'),
+          _axWrapperNode(
+            nodeId: '5',
+            name: over200,
+            childIds: const <String>['6'],
+          ),
+          _axUnlabeledButtonNode(nodeId: '6', parentId: '5'),
+        ];
+
+        final found = findUnlabeledInteractiveControls(axNodes);
+        expect(found, <Matcher>[
+          _isUnlabeledControl(nodeId: '2', ancestorLabel: exact80),
+          _isUnlabeledControl(nodeId: '4', ancestorLabel: '${'b' * 77}...'),
+          _isUnlabeledControl(nodeId: '6', ancestorLabel: isNull),
+        ]);
+      },
+    );
+
+    test(
+      'truncates without splitting UTF-16 surrogate pairs and emits valid JSON',
+      () {
+        final splitEmoji = '${'a' * 76}\u{1F680}xyz';
+        final intactEmoji = '${'a' * 75}\u{1F680}wxyz';
+        expect(splitEmoji.length, 81);
+        expect(intactEmoji.length, 81);
+
+        final axNodes = <Map<String, Object?>>[
+          _axWrapperNode(
+            nodeId: '1',
+            name: splitEmoji,
+            childIds: const <String>['2'],
+          ),
+          _axUnlabeledButtonNode(nodeId: '2', parentId: '1'),
+          _axWrapperNode(
+            nodeId: '3',
+            name: intactEmoji,
+            childIds: const <String>['4'],
+          ),
+          _axUnlabeledButtonNode(nodeId: '4', parentId: '3'),
+        ];
+
+        final found = findUnlabeledInteractiveControls(axNodes);
+        expect(found, <Matcher>[
+          _isUnlabeledControl(
+            nodeId: '2',
+            ancestorLabel: allOf(hasLength(79), equals('${'a' * 76}...')),
+          ),
+          _isUnlabeledControl(
+            nodeId: '4',
+            ancestorLabel: allOf(
+              hasLength(80),
+              equals('${'a' * 75}\u{1F680}...'),
+            ),
+          ),
+        ]);
+
+        final encoded = jsonEncode(
+          found.map((UnlabeledInteractiveControl c) => c.toJson()).toList(),
+        );
+        expect(
+          encoded,
+          isNot(contains(RegExp(r'\\u[dD][89a-fA-F][0-9a-fA-F]{2}'))),
+        );
+        expect(jsonDecode(encoded), <Object?>[
+          containsPair('ancestor_label', '${'a' * 76}...'),
+          containsPair('ancestor_label', '${'a' * 75}\u{1F680}...'),
+        ]);
+      },
+    );
+
+    test(
+      'skips ignored aria-hidden siblings when counting wrapper children',
+      () {
+        final axNodes = <Map<String, Object?>>[
+          _axWrapperNode(
+            nodeId: '10',
+            name: 'Toggle theme',
+            childIds: const <String>['11', '12', '13'],
+          ),
+          _axUnlabeledButtonNode(nodeId: '11', parentId: '10'),
+          _axWrapperNode(
+            nodeId: '12',
+            parentId: '10',
+            ignored: true,
+            name: 'Hidden icon 1',
+          ),
+          _axWrapperNode(
+            nodeId: '13',
+            parentId: '10',
+            ignored: true,
+            name: 'Hidden icon 2',
+          ),
+        ];
+
+        final found = findUnlabeledInteractiveControls(axNodes);
+        expect(found, <Matcher>[
+          _isUnlabeledControl(nodeId: '11', ancestorLabel: 'Toggle theme'),
+        ]);
+      },
+    );
+
+    test('counts parentId-only children when parent omits childIds', () {
+      final axNodes = <Map<String, Object?>>[
+        _axWrapperNode(nodeId: '20', name: 'Outer Tooltip'),
+        _axWrapperNode(
+          nodeId: '21',
+          parentId: '20',
+          name: 'Multi-control container',
+        ),
+        _axUnlabeledButtonNode(nodeId: '22', parentId: '21'),
+        _axWrapperNode(nodeId: '23', parentId: '21', name: 'Sibling A'),
+        _axWrapperNode(nodeId: '24', parentId: '21', name: 'Sibling B'),
+        _axWrapperNode(nodeId: '30', name: 'Two-child wrapper'),
+        _axUnlabeledButtonNode(nodeId: '31', parentId: '30'),
+        _axWrapperNode(nodeId: '32', parentId: '30', name: 'Icon'),
+      ];
+
+      final found = findUnlabeledInteractiveControls(axNodes);
+      expect(found, <Matcher>[
+        _isUnlabeledControl(nodeId: '22', ancestorLabel: isNull),
+        _isUnlabeledControl(nodeId: '31', ancestorLabel: 'Two-child wrapper'),
+      ]);
+    });
+  });
+}
+
+TypeMatcher<UnlabeledInteractiveControl> _isUnlabeledControl({
+  String? role,
+  String? nodeId,
+  Object? ancestorLabel,
+}) {
+  var matcher = isA<UnlabeledInteractiveControl>();
+  if (role != null) {
+    matcher = matcher.having(
+      (UnlabeledInteractiveControl c) => c.role,
+      'role',
+      role,
+    );
+  }
+  if (nodeId != null) {
+    matcher = matcher.having(
+      (UnlabeledInteractiveControl c) => c.nodeId,
+      'nodeId',
+      nodeId,
+    );
+  }
+  if (ancestorLabel != null) {
+    matcher = matcher.having(
+      (UnlabeledInteractiveControl c) => c.ancestorLabel,
+      'ancestorLabel',
+      ancestorLabel,
+    );
+  }
+  return matcher;
+}
+
+Map<String, Object?> _axWrapperNode({
+  required String nodeId,
+  String? parentId,
+  String role = 'generic',
+  bool ignored = false,
+  required String name,
+  List<String>? childIds,
+}) => <String, Object?>{
+  'nodeId': nodeId,
+  'parentId': ?parentId,
+  'ignored': ignored,
+  'role': <String, Object?>{'value': role},
+  'name': <String, Object?>{'value': name},
+  'childIds': ?childIds,
+};
+
+Map<String, Object?> _axUnlabeledButtonNode({
+  required String nodeId,
+  required String parentId,
+}) => <String, Object?>{
+  'nodeId': nodeId,
+  'parentId': parentId,
+  'ignored': false,
+  'role': <String, Object?>{'value': 'button'},
+  'name': <String, Object?>{'value': ''},
+  'properties': <Map<String, Object?>>[
+    <String, Object?>{
+      'name': 'focusable',
+      'value': <String, Object?>{'value': true},
+    },
+  ],
+};
+
+List<AuditFinding> _classifyUnlabeledInteractive(
+  List<UnlabeledInteractiveControl> controls,
+) => classifyProbeFindings(
+  flutterReady: true,
+  detectedIframeUrl: null,
+  followedIframe: false,
+  runtime: const RuntimeFingerprint(
+    hasFlutterView: true,
+    hasCanvas: true,
+    hasFlutterGlobal: true,
+    hasFlutterConfiguration: true,
+    renderer: 'skwasm',
+    compileTarget: 'dart2wasm',
+    hasCanvasKit: false,
+    crossOriginIsolated: true,
+    isSoftwareRenderer: false,
+  ),
+  coldBoot: const ColdBootMetrics(wireBytes: 500000, requestCount: 5),
+  a11y: A11yProbeSummary(
+    domSemanticsNodeCount: 20,
+    axNonIgnoredNodeCount: 20,
+    unlabeledInteractiveCount: controls.length,
+    unlabeledInteractiveControls: controls,
+  ),
+);
 
 void _registerRegressionTests() {
   test('effectiveChromeStartupTimeout floors cold launch budget at 30s', () {
