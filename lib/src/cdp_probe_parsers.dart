@@ -444,6 +444,10 @@ bool _isAxPropertyTrue(Map<String, Object?> node, String propertyName) {
   return false;
 }
 
+const int _maxWrapperChildCount = 2;
+const int _maxWrapperCollapsedLabelLength = 200;
+const int _maxWrapperLabelLength = 80;
+
 String? _findWrapperAncestorLabel(
   String nodeId,
   Map<String, Map<String, Object?>> byId,
@@ -454,14 +458,28 @@ String? _findWrapperAncestorLabel(
     final parentId = parentById[currentId];
     if (parentId == null) return null;
     final parent = byId[parentId];
-    if (parent == null) return null;
-    final role = _extractAxValue(parent['role'])?.toLowerCase() ?? '';
-    if (!_wrapperAxRoles.contains(role)) return null;
-    final label = _extractAxValue(parent['name']);
-    if (label != null) return label;
+    if (parent == null || !_isSingleControlWrapper(parent)) return null;
+    final rawLabel = _extractAxValue(parent['name']);
+    if (rawLabel != null) return _normalizeWrapperLabel(rawLabel);
     currentId = parentId;
   }
   return null;
+}
+
+bool _isSingleControlWrapper(Map<String, Object?> node) {
+  final role = _extractAxValue(node['role'])?.toLowerCase();
+  if (role == null || !_wrapperAxRoles.contains(role)) return false;
+  final childIds = node['childIds'];
+  return childIds is! List<Object?> || childIds.length <= _maxWrapperChildCount;
+}
+
+String? _normalizeWrapperLabel(String rawLabel) {
+  final normalized = rawLabel.replaceAll(_whitespaceRunPattern, ' ').trim();
+  if (normalized.length > _maxWrapperCollapsedLabelLength) return null;
+  if (normalized.length > _maxWrapperLabelLength) {
+    return '${normalized.substring(0, _maxWrapperLabelLength - 3)}...';
+  }
+  return normalized;
 }
 
 List<SmallHitTarget> _extractSmallHitTargets(Object? raw) {
