@@ -34,9 +34,15 @@ final class const WrapperDetectionResult({
   required final int rocketLoaderRewrittenScripts,
   required final List<IframeEmbedInfo> iframes,
   final String? spaShellHint,
+  final String? directDartJsPath,
 }) {
   bool get hasStandaloneFlutterSignals =>
       hasFlutterBootstrap || hasFlutterJs || hasInlineBuildConfig;
+
+  /// Direct `*.dart(.<hash>)?.js` entrypoint from `<script src=...>` when
+  /// landing HTML does not reference `flutter_bootstrap.js`.
+  String? get directLegacyDartJsPath =>
+      hasFlutterBootstrap ? null : directDartJsPath;
 
   Map<String, Object?> toJson() => <String, Object?>{
     'kind': kind.wireName,
@@ -63,10 +69,45 @@ final class WrapperDetector {
     caseSensitive: false,
   );
   static final RegExp _flutterJsPattern = RegExp(
-    r'''(?:src\s*=\s*["'][^"']*flutter\.js|'''
+    r'''(?:(?:^|\s)src\s*=\s*["'][^"']*flutter\.js|'''
     r'main\.dart(?:\.[0-9a-f]{8,64})?\.js)',
     caseSensitive: false,
   );
+  static final RegExp _inlineFlutterJsPattern = RegExp(
+    r'(?:\bwindow\.flutterConfiguration\b|\bflutter_service_worker\.js\b)',
+    caseSensitive: false,
+  );
+  static final RegExp _scriptTagPattern = RegExp(
+    r'<script\b([^>]*)>',
+    caseSensitive: false,
+  );
+  static final RegExp _scriptElementPattern = RegExp(
+    r'<script\b([^>]*)>([\s\S]*?)</script\s*>',
+    caseSensitive: false,
+  );
+  static final RegExp _typeAttrPattern = RegExp(
+    r'''(?:^|\s)type\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))''',
+    caseSensitive: false,
+  );
+  static const Set<String> _executableScriptTypes = <String>{
+    'module',
+    'text/javascript',
+    'application/javascript',
+    'application/ecmascript',
+    'application/x-javascript',
+    'application/x-ecmascript',
+    'text/ecmascript',
+    'text/x-javascript',
+    'text/x-ecmascript',
+  };
+  static final RegExp _rocketLoaderInlineTypePattern = RegExp(
+    r'^[0-9a-f]{16,}-(?:text/javascript|module)$',
+  );
+  static final RegExp _dartJsPathPattern = RegExp(
+    r'(?:^|/)[^/]+\.dart(?:\.[0-9a-f]{8,64})?\.js$',
+    caseSensitive: false,
+  );
+  static final RegExp _leadingDotSlashPattern = RegExp(r'^(?:\./)+');
   static final RegExp _buildConfigPattern = RegExp(r'_flutter\.buildConfig');
   static final RegExp _rocketLoaderScriptPattern = RegExp(
     r'rocket-loader(?:\.min)?\.js',
@@ -82,7 +123,7 @@ final class WrapperDetector {
     caseSensitive: false,
   );
   static final RegExp _srcAttrPattern = RegExp(
-    r'''\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))''',
+    r'''(?:^|\s)src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))''',
     caseSensitive: false,
   );
   static final RegExp _loadingAttrPattern = RegExp(
@@ -102,10 +143,14 @@ final class WrapperDetector {
 
   static final RegExp _htmlCommentPattern = RegExp(r'<!--[\s\S]*?-->');
 
-  static WrapperDetectionResult detect(String html) {
+  static WrapperDetectionResult detect(String html, {Uri? baseUri}) {
     final cleaned = html.replaceAll(_htmlCommentPattern, '');
     final hasBootstrap = _bootstrapPattern.hasMatch(cleaned);
-    final hasFlutterJs = _flutterJsPattern.hasMatch(cleaned);
+    final directDartJsPath = _extractDirectDartJsPath(cleaned, baseUri);
+    final hasFlutterJs =
+        directDartJsPath != null ||
+        _flutterJsPattern.hasMatch(cleaned) ||
+        _hasExecutableInlineFlutterSignal(cleaned);
     final hasBuildConfig = _buildConfigPattern.hasMatch(cleaned);
     final rewrittenScripts = _rocketLoaderTypePattern
         .allMatches(cleaned)
@@ -133,7 +178,100 @@ final class WrapperDetector {
       rocketLoaderRewrittenScripts: rewrittenScripts,
       iframes: iframes,
       spaShellHint: spaHint,
+      directDartJsPath: directDartJsPath,
     );
+  }
+
+  static bool _hasExecutableInlineFlutterSignal(String html) {
+    for (final match in _scriptElementPattern.allMatches(html)) {
+      final attrs = match.group(1) ?? '';
+      if (_extractAttr(_srcAttrPattern, attrs) != null) continue;
+      final type = _extractAttr(_typeAttrPattern, attrs);
+      if (!_isExecutableScriptType(type)) continue;
+      final body = match.group(2) ?? '';
+      if (_inlineFlutterJsPattern.hasMatch(body)) return true;
+    }
+    return false;
+  }
+
+  static bool _isExecutableScriptType(String? rawType) {
+    if (rawType == null) return true;
+    final essence = rawType.split(';').first.trim().toLowerCase();
+    if (essence.isEmpty) return true;
+    return _executableScriptTypes.contains(essence) ||
+        _rocketLoaderInlineTypePattern.hasMatch(essence);
+  }
+
+  static String? _extractDirectDartJsPath(String html, Uri? baseUri) {
+    for (final match in _scriptTagPattern.allMatches(html)) {
+      final attrs = match.group(1) ?? '';
+      final rawSrc = _extractAttr(_srcAttrPattern, attrs)?.trim();
+      if (rawSrc == null || rawSrc.isEmpty) continue;
+      final normalized = _normalizeDirectDartJsSrc(rawSrc, baseUri);
+      if (normalized != null) return normalized;
+    }
+    return null;
+  }
+
+  static String? _normalizeDirectDartJsSrc(String rawSrc, Uri? baseUri) {
+    final unescaped = rawSrc.replaceAll('&amp;', '&');
+    if (unescaped.contains(r'\')) return null;
+    final parsed = Uri.tryParse(unescaped);
+    if (parsed == null || !_dartJsPathPattern.hasMatch(parsed.path)) {
+      return null;
+    }
+    if (parsed.hasScheme || parsed.hasAuthority) {
+      return _normalizeAuthorityDartJsSrc(parsed, baseUri);
+    }
+    return _normalizeRelativeDartJsSrc(unescaped);
+  }
+
+  static String? _normalizeRelativeDartJsSrc(String unescaped) {
+    final hashIdx = unescaped.indexOf('#');
+    final withoutFragment = hashIdx == -1
+        ? unescaped
+        : unescaped.substring(0, hashIdx);
+    final stripped = withoutFragment.replaceFirst(_leadingDotSlashPattern, '');
+    if (stripped.startsWith('//')) return null;
+    final normalized = Uri.tryParse(stripped);
+    if (normalized == null ||
+        normalized.hasScheme ||
+        normalized.hasAuthority ||
+        !_dartJsPathPattern.hasMatch(normalized.path)) {
+      return null;
+    }
+    return stripped;
+  }
+
+  static String? _normalizeAuthorityDartJsSrc(Uri candidate, Uri? baseUri) {
+    if (!_isSameOriginScriptUri(candidate, baseUri)) return null;
+    if (candidate.path.isEmpty || candidate.path.startsWith('//')) return null;
+    return candidate.hasQuery && candidate.query.isNotEmpty
+        ? '${candidate.path}?${candidate.query}'
+        : candidate.path;
+  }
+
+  static bool _isSameOriginScriptUri(Uri candidate, Uri? baseUri) {
+    if (baseUri == null || !candidate.hasAuthority || candidate.host.isEmpty) {
+      return false;
+    }
+    if (candidate.userInfo.isNotEmpty) return false;
+    final baseScheme = baseUri.scheme.toLowerCase();
+    if (baseScheme != 'http' && baseScheme != 'https') return false;
+    final candScheme = candidate.hasScheme
+        ? candidate.scheme.toLowerCase()
+        : baseScheme;
+    if (candScheme != baseScheme) return false;
+    if (candidate.host.toLowerCase() != baseUri.host.toLowerCase()) {
+      return false;
+    }
+    return _effectivePort(candidate, candScheme) ==
+        _effectivePort(baseUri, baseScheme);
+  }
+
+  static int _effectivePort(Uri uri, String lowerScheme) {
+    if (uri.hasPort) return uri.port;
+    return lowerScheme == 'https' ? 443 : 80;
   }
 
   static WrapperKind _classifyKind({

@@ -38,10 +38,13 @@ final class const _GradedFinding({
   final int? statusCode,
   final bool isHostLocked = false,
 }) {
+  bool get _isWasmPath =>
+      stripQueryAndFragment(finding.path).toLowerCase().endsWith('.wasm');
+
   String get _groupVariant => switch (reason) {
     .httpError => 'http:${statusCode ?? finding.message}',
     .generic when finding.ruleId == .spaRewritePoisoning =>
-      '${finding.path.endsWith('.wasm') ? 'wasm' : 'other'}:$headerSummary',
+      '${_isWasmPath ? 'wasm' : 'other'}:$headerSummary',
     .generic => finding.message,
     _ => headerSummary,
   };
@@ -976,7 +979,7 @@ final class const CachingHeaderGrader({final bool strictContentHash = false}) {
   static bool _isHashedCacheRule(CheckFinding finding) =>
       finding.ruleId == .hashedManifestCacheHeader ||
       (finding.ruleId == .hashedAssetCacheHeader &&
-          _hashedPattern.hasMatch(finding.path));
+          _hashedPattern.hasMatch(stripQueryAndFragment(finding.path)));
 
   static int? _worstMutableTtl(CacheDirectives cc, CacheDirectives? cdnCc) {
     int? worst;

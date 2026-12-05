@@ -5,6 +5,20 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
 import 'findings.dart';
+import 'wrapper_detector.dart';
+
+/// Strips any `?query` or `#fragment` suffix from [path] for filename checks.
+String stripQueryAndFragment(String path) {
+  final queryIdx = path.indexOf('?');
+  final hashIdx = path.indexOf('#');
+  final cut = switch ((queryIdx, hashIdx)) {
+    (-1, -1) => path.length,
+    (-1, final h) => h,
+    (final q, -1) => q,
+    (final q, final h) => q < h ? q : h,
+  };
+  return path.substring(0, cut);
+}
 
 enum Severity {
   ok,
@@ -368,7 +382,8 @@ final class UrlChecker {
     required List<CheckFinding> findings,
   }) {
     final contentType = (resp.headers['content-type'] ?? '').toLowerCase();
-    final wasmDetail = path.endsWith('.wasm')
+    final isWasm = stripQueryAndFragment(path).toLowerCase().endsWith('.wasm');
+    final wasmDetail = isWasm
         ? ' Missing .wasm requests rewritten to HTML (0x3c21444f / <!DO) '
               'break WebAssembly.compileStreaming().'
         : '';
@@ -498,6 +513,20 @@ final class UrlChecker {
     required List<CheckFinding> findings,
     required _ArtifactCollector artifacts,
   }) async {
+    final directJsPath = _extractDirectLegacyDartJsPath(
+      artifacts.indexResponse,
+      baseUri,
+    );
+    if (directJsPath != null) {
+      return _checkDirectLegacyJsAndAssets(
+        baseUri: baseUri,
+        directJsPath: directJsPath,
+        currentPlatform: currentPlatform,
+        findings: findings,
+        artifacts: artifacts,
+      );
+    }
+
     final bootstrapUri = baseUri.resolve('flutter_bootstrap.js');
     final bootstrapResp = await _client.get(bootstrapUri);
     artifacts.bootstrapResponse = bootstrapResp;
@@ -560,6 +589,76 @@ final class UrlChecker {
       findings: findings,
       artifacts: artifacts,
     );
+  }
+
+  static String? _extractDirectLegacyDartJsPath(
+    http.Response? indexResp,
+    Uri baseUri,
+  ) {
+    if (indexResp == null || indexResp.statusCode >= 400) return null;
+    return WrapperDetector.detect(
+      indexResp.body,
+      baseUri: baseUri,
+    ).directLegacyDartJsPath;
+  }
+
+  Future<HostPlatform> _checkDirectLegacyJsAndAssets({
+    required Uri baseUri,
+    required String directJsPath,
+    required HostPlatform currentPlatform,
+    required List<CheckFinding> findings,
+    required _ArtifactCollector artifacts,
+  }) async {
+    _recordDirectJsWasmFinding(directJsPath, findings);
+    final target = _AssetTarget(
+      label: 'mainJsPath',
+      path: directJsPath,
+      isHashed: _hashedPattern.hasMatch(stripQueryAndFragment(directJsPath)),
+      isManifest: false,
+    );
+    final detected = await _probeAssetTarget(
+      baseUri: baseUri,
+      target: target,
+      currentPlatform: currentPlatform,
+      findings: findings,
+      artifacts: artifacts,
+    );
+    return _probeDefaultUnhashedManifest(
+      baseUri: baseUri,
+      currentPlatform: detected,
+      findings: findings,
+      artifacts: artifacts,
+    );
+  }
+
+  void _recordDirectJsWasmFinding(
+    String directJsPath,
+    List<CheckFinding> findings,
+  ) {
+    if (requireWasm) {
+      findings.add(
+        CheckFinding(
+          ruleId: .wasmBuildTarget,
+          severity: .warn,
+          path: directJsPath,
+          message:
+              'No WebAssembly (dart2wasm) build target detected (direct JS '
+              'loader $directJsPath without flutter_bootstrap.js). Build with '
+              '"flutter build web --wasm --web-content-hash" '
+              '(or pass --no-wasm if intentionally JS-only).',
+        ),
+      );
+    } else {
+      findings.add(
+        CheckFinding(
+          ruleId: .wasmBuildTarget,
+          severity: .ok,
+          path: directJsPath,
+          message:
+              'JS-only build target ($directJsPath) allowed via --no-wasm.',
+        ),
+      );
+    }
   }
 
   static String _stripJsComments(String source) => source
@@ -1119,7 +1218,8 @@ final class UrlChecker {
     if (rawContentType == null || rawContentType.trim().isEmpty) return;
     final mediaType = rawContentType.split(';').first.trim().toLowerCase();
 
-    if (path.endsWith('.wasm')) {
+    final normalizedPath = stripQueryAndFragment(path).toLowerCase();
+    if (normalizedPath.endsWith('.wasm')) {
       if (mediaType != 'application/wasm') {
         findings.add(
           CheckFinding(
@@ -1142,7 +1242,8 @@ final class UrlChecker {
           ),
         );
       }
-    } else if (path.endsWith('.mjs') || path.endsWith('.js')) {
+    } else if (normalizedPath.endsWith('.mjs') ||
+        normalizedPath.endsWith('.js')) {
       if (mediaType != 'text/javascript' &&
           mediaType != 'application/javascript') {
         findings.add(
@@ -1349,7 +1450,7 @@ final class UrlChecker {
         _AssetTarget(
           label: label,
           path: cleanPath,
-          isHashed: _hashedPattern.hasMatch(cleanPath),
+          isHashed: _hashedPattern.hasMatch(stripQueryAndFragment(cleanPath)),
           isManifest: false,
         ),
       );
@@ -1370,7 +1471,9 @@ final class UrlChecker {
         _AssetTarget(
           label: label,
           path: resolvedPath,
-          isHashed: _hashedPattern.hasMatch(resolvedPath),
+          isHashed: _hashedPattern.hasMatch(
+            stripQueryAndFragment(resolvedPath),
+          ),
           isManifest: true,
         ),
       );

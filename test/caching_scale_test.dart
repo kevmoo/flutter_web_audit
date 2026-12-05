@@ -973,6 +973,80 @@ void main() {
         contains('- **Caching Posture**: `optimizable`'),
       );
     });
+
+    test('strips query strings before hash classification and Wasm SPA '
+        'fallback grouping', () {
+      const jsPath = 'main.foss.dart.js?v=1.20261205.0';
+      const wasmPath = 'main.dart.wasm?v=1';
+      final report = CheckReport(
+        detectedPlatform: .generic,
+        findings: const <CheckFinding>[
+          CheckFinding(
+            ruleId: .hashedAssetCacheHeader,
+            severity: .fail,
+            path: jsPath,
+            message: 'Unhashed mainJsPath cached with max-age=14400.',
+          ),
+          CheckFinding(
+            ruleId: .spaRewritePoisoning,
+            severity: .fail,
+            path: wasmPath,
+            message: 'SPA catch-all rewrite poisoning on wasm.',
+          ),
+          CheckFinding(
+            ruleId: .spaRewritePoisoning,
+            severity: .fail,
+            path: jsPath,
+            message: 'SPA catch-all rewrite poisoning on js.',
+          ),
+        ],
+        artifacts: UrlCheckArtifacts(
+          baseUri: Uri.parse('https://example.test/'),
+          assetResponses: <String, http.Response>{
+            jsPath: http.Response(
+              'console.log(1);',
+              200,
+              headers: const <String, String>{'cache-control': 'max-age=14400'},
+            ),
+            wasmPath: http.Response(
+              '<!DOCTYPE html>',
+              200,
+              headers: const <String, String>{
+                'cache-control': 'max-age=14400',
+                'content-type': 'text/html',
+              },
+            ),
+          },
+        ),
+      );
+
+      final result = const CachingHeaderGrader().grade(
+        checkReport: report,
+        usesContentHash: false,
+      );
+      expect(result.posture, CachingPosture.broken);
+      expect(
+        result.findings,
+        contains(
+          isAuditFinding(
+            id: .hashedAssetCacheHeader,
+            severity: .fail,
+            title: contains('Cache poisoning risk on mutable resource'),
+          ),
+        ),
+      );
+      final spaFindings = result.findings
+          .where((AuditFinding f) => f.id == .spaRewritePoisoning)
+          .toList();
+      expect(spaFindings, hasLength(2));
+      expect(
+        spaFindings,
+        containsAll(<Matcher>[
+          isAuditFinding(title: contains(wasmPath)),
+          isAuditFinding(title: contains(jsPath)),
+        ]),
+      );
+    });
   });
 }
 

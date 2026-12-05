@@ -206,6 +206,7 @@ bool _isEngineRuntimeAsset(String lowerPath, String fileName) {
 
 bool _isAppCodeAsset(String fileName, String lowerMime) =>
     fileName.startsWith('main.dart') ||
+    RuntimeFingerprint._isMainDartJsPath(fileName) ||
     fileName == 'flutter_bootstrap.js' ||
     fileName == 'flutter.js' ||
     fileName.endsWith('.wasm') ||

@@ -75,6 +75,11 @@ const String coldBootMonitorScript = r'''
         'script[src*="flutter_bootstrap"], ' +
         'script[src*="flutter.js"], ' +
         'script[src*="main.dart"]'
+      ) ||
+      Array.from(document.scripts).some((s) =>
+        /(?:^|\/)[^/?#]+\.dart(?:\.[0-9a-f]{8,64})?\.js(?:[?#]|$)/i.test(
+          s.src || ''
+        )
       )
     );
   }
@@ -182,6 +187,11 @@ const String readinessCheckScript = r'''
       'script[src*="flutter_bootstrap"], ' +
       'script[src*="flutter.js"], ' +
       'script[src*="main.dart"]'
+    ) ||
+    Array.from(document.scripts).some((s) =>
+      /(?:^|\/)[^/?#]+\.dart(?:\.[0-9a-f]{8,64})?\.js(?:[?#]|$)/i.test(
+        s.src || ''
+      )
     )
   );
 
