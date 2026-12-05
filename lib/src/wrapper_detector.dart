@@ -223,12 +223,24 @@ final class WrapperDetector {
     if (parsed.hasScheme || parsed.hasAuthority) {
       return _normalizeAuthorityDartJsSrc(parsed, baseUri);
     }
-    if (parsed.path.startsWith('//')) return null;
+    return _normalizeRelativeDartJsSrc(unescaped);
+  }
+
+  static String? _normalizeRelativeDartJsSrc(String unescaped) {
     final hashIdx = unescaped.indexOf('#');
     final withoutFragment = hashIdx == -1
         ? unescaped
         : unescaped.substring(0, hashIdx);
-    return withoutFragment.replaceFirst(_leadingDotSlashPattern, '');
+    final stripped = withoutFragment.replaceFirst(_leadingDotSlashPattern, '');
+    if (stripped.startsWith('//')) return null;
+    final normalized = Uri.tryParse(stripped);
+    if (normalized == null ||
+        normalized.hasScheme ||
+        normalized.hasAuthority ||
+        !_dartJsPathPattern.hasMatch(normalized.path)) {
+      return null;
+    }
+    return stripped;
   }
 
   static String? _normalizeAuthorityDartJsSrc(Uri candidate, Uri? baseUri) {

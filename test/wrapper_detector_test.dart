@@ -246,6 +246,9 @@ void main() {
         'http://app.20261205.example.com/app.dart.js',
         'https://app.20261205.example.com:8443/app.dart.js',
         'https://cdn.other.com/widget.dart.js',
+        './//evil.com/app.dart.js?v=1',
+        './http://169.254.169.254/latest/meta-data/a.dart.js',
+        './javascript:foo/a.dart.js',
         r'\\evil.com/app.dart.js',
         r'/\evil.com/app.dart.js',
       ];
