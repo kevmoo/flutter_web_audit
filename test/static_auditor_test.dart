@@ -827,6 +827,101 @@ _flutter.buildConfig = {
         );
       },
     );
+
+    test(
+      'ignores non-v3 JSON responses containing version and sources keys',
+      () async {
+        final mapGetCounts = <String, int>{};
+        server = await _startOrphanedSourceMapServer(
+          bootstrapJs: _dualBuildBootstrap,
+          wasmBytes: _buildSyntheticWasm(includeJsStringImport: true),
+          mapResponses: const <String, _MapResponse>{
+            '/main.dart.wasm.map': (
+              contentType: 'application/json',
+              body: '{"version":"1.0","sources":["lib/main.dart"]}',
+            ),
+            '/main.dart.js.map': (
+              contentType: 'application/json',
+              body: '{"version":30,"mappings":"AAAA"}',
+            ),
+          },
+          mapGetCounts: mapGetCounts,
+        );
+
+        final auditor = StaticAuditor(allowPrivateIps: true);
+        addTearDown(auditor.close);
+
+        final report = await auditor.audit('http://127.0.0.1:${server.port}/');
+        expect(mapGetCounts, const <String, int>{
+          '/main.dart.wasm.map': 1,
+          '/main.dart.js.map': 1,
+        });
+        expect(report.sourceMaps, isEmpty);
+        expect(
+          report.findings,
+          isNot(contains(isAuditFinding(id: .publicSourceMaps))),
+        );
+      },
+    );
+
+    test(
+      'detects XSSI-prefixed and index-map Source Map v3 speculative probes',
+      () async {
+        server = await _startOrphanedSourceMapServer(
+          bootstrapJs: _dualBuildBootstrap,
+          wasmBytes: _buildSyntheticWasm(includeJsStringImport: true),
+          mapResponses: const <String, _MapResponse>{
+            '/main.dart.wasm.map': (
+              contentType: 'application/json',
+              body:
+                  ")]}'\n"
+                  '{"version": 3, "sections": '
+                  '[{"offset": {"line": 0, "column": 0}, '
+                  '"url": "/home/ci/part.map"}]}',
+            ),
+            '/main.dart.js.map': (
+              contentType: 'application/json',
+              body:
+                  ")]}',\r\n  "
+                  '{"version":3,"mappings":"AAAA"}',
+            ),
+          },
+        );
+
+        final auditor = StaticAuditor(allowPrivateIps: true);
+        addTearDown(auditor.close);
+
+        final report = await auditor.audit('http://127.0.0.1:${server.port}/');
+        expect(
+          report.sourceMaps,
+          unorderedEquals(<Matcher>[
+            _isSourceMapProbe(
+              artifactPath: 'main.dart.wasm',
+              sourceMappingUrl: 'main.dart.wasm.map',
+              reachable: true,
+              leaksLocalPaths: true,
+              leakedPathPrefix: '/home/',
+            ),
+            _isSourceMapProbe(
+              artifactPath: 'main.dart.js',
+              sourceMappingUrl: 'main.dart.js.map',
+              reachable: true,
+              leaksLocalPaths: false,
+            ),
+          ]),
+        );
+        expect(
+          report.findings,
+          contains(
+            isAuditFinding(
+              id: .publicSourceMaps,
+              severity: .warn,
+              title: contains('2 files'),
+            ),
+          ),
+        );
+      },
+    );
   });
 }
 

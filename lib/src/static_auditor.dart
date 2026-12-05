@@ -77,6 +77,15 @@ final class StaticAuditor {
   static final RegExp _localPathLeakPattern = RegExp(
     r'(?:file://)?(?:/Users/|/home/|[A-Za-z]:[/\\]{1,2}Users[/\\]{1,2})',
   );
+  static final RegExp _xssiPrefixPattern = RegExp(
+    r"^\)\]\}'[^\r\n]*(?:\r\n|\r|\n)",
+  );
+  static final RegExp _sourceMapVersion3Pattern = RegExp(
+    r'"version"\s*:\s*3(?:\s*[,}]|$)',
+  );
+  static final RegExp _sourceMapBodyKeyPattern = RegExp(
+    r'"(?:sources|mappings|sections)"\s*:',
+  );
 
   void close() {
     _fetcher.close();
@@ -1373,10 +1382,13 @@ final class StaticAuditor {
   }
 
   static bool _looksLikeSourceMapPrefix(String prefix) {
-    final trimmed = prefix.trimLeft();
+    final trimmed = prefix
+        .trimLeft()
+        .replaceFirst(_xssiPrefixPattern, '')
+        .trimLeft();
     return trimmed.startsWith('{') &&
-        trimmed.contains('"version"') &&
-        (trimmed.contains('"sources"') || trimmed.contains('"mappings"'));
+        _sourceMapVersion3Pattern.hasMatch(trimmed) &&
+        _sourceMapBodyKeyPattern.hasMatch(trimmed);
   }
 
   static bool _isHtmlContentType(String? contentType) {
