@@ -1597,6 +1597,40 @@ void _registerRegressionTests() {
     );
   });
 
+  test('effectiveFocusRasterSettle applies 150ms only for Skwasm MT on '
+      'software WebGL', () {
+    RuntimeFingerprint fp({required bool? skwasmMt, required bool software}) =>
+        RuntimeFingerprint(
+          hasFlutterView: true,
+          hasCanvas: true,
+          hasFlutterGlobal: true,
+          hasFlutterConfiguration: false,
+          renderer: skwasmMt == null ? 'canvaskit' : 'skwasm',
+          compileTarget: skwasmMt == null ? 'dart2js' : 'dart2wasm',
+          skwasmMultiThreaded: skwasmMt,
+          hasCanvasKit: skwasmMt == null,
+          crossOriginIsolated: skwasmMt == true,
+          isSoftwareRenderer: software,
+        );
+
+    expect(
+      effectiveFocusRasterSettle(fp(skwasmMt: true, software: true)),
+      const Duration(milliseconds: 150),
+    );
+    expect(
+      effectiveFocusRasterSettle(fp(skwasmMt: true, software: false)),
+      Duration.zero,
+    );
+    expect(
+      effectiveFocusRasterSettle(fp(skwasmMt: false, software: true)),
+      Duration.zero,
+    );
+    expect(
+      effectiveFocusRasterSettle(fp(skwasmMt: null, software: true)),
+      Duration.zero,
+    );
+  });
+
   test('dedupeStutteredLabels collapses newline and space variants', () {
     final deduped = dedupeStutteredLabels(const <String>[
       'Bold (Ctrl+B)\nBold (Ctrl+B)',
