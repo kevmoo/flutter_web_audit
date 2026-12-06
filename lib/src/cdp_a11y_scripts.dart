@@ -379,16 +379,25 @@ const String focusReparentTracerScript = r'''
   const tracer = {
     explicitBlurDepth: 0,
     lastFocused: null,
-    lastDomRemovalAt: 0,
+    lastFocusedChain: [],
+    eventSeq: 0,
     lastRecordAt: 0,
     silentReparentBlurs: [],
   };
   window.__fwaFocusTracer = tracer;
 
+  const removedElementInfo = new WeakMap();
+  const focusedSeqByEl = new WeakMap();
+  const observers = [];
+
   const origBlur = HTMLElement.prototype.blur;
   if (typeof origBlur === 'function') {
     HTMLElement.prototype.blur = function(...args) {
       tracer.explicitBlurDepth++;
+      if (this === tracer.lastFocused) {
+        tracer.lastFocused = null;
+        tracer.lastFocusedChain = [];
+      }
       try {
         return origBlur.apply(this, args);
       } finally {
@@ -403,6 +412,72 @@ const String focusReparentTracerScript = r'''
       el = el.shadowRoot.activeElement;
     }
     return el;
+  }
+
+  function collectElementChain(node) {
+    const chain = [];
+    let cur = node;
+    while (cur) {
+      if (cur.nodeType === 1) {
+        chain.push(cur);
+      }
+      cur = cur.parentNode || (cur.nodeType === 11 ? cur.host : null);
+    }
+    return chain;
+  }
+
+  function recordRemovedElements(records) {
+    const now = Date.now();
+    let removedAnyElement = false;
+    for (const rec of records) {
+      if (!rec.removedNodes || rec.removedNodes.length === 0) continue;
+      for (const node of rec.removedNodes) {
+        if (node && node.nodeType === 1) {
+          tracer.eventSeq++;
+          removedElementInfo.set(node, { ts: now, seq: tracer.eventSeq });
+          removedAnyElement = true;
+        }
+      }
+    }
+    return removedAnyElement;
+  }
+
+  function drainMutations() {
+    for (const mo of observers) {
+      try {
+        const pending = mo.takeRecords();
+        if (pending && pending.length > 0) {
+          recordRemovedElements(pending);
+        }
+      } catch (_) {}
+    }
+  }
+
+  function wasRemovedSinceFocus(target, snapshotChain, now) {
+    const focusSeq = focusedSeqByEl.get(target) || 0;
+    const seen = new Set();
+    const candidates = [];
+    if (Array.isArray(snapshotChain)) {
+      for (const el of snapshotChain) {
+        if (el && !seen.has(el)) {
+          seen.add(el);
+          candidates.push(el);
+        }
+      }
+    }
+    for (const el of collectElementChain(target)) {
+      if (el && !seen.has(el)) {
+        seen.add(el);
+        candidates.push(el);
+      }
+    }
+    for (const el of candidates) {
+      const info = removedElementInfo.get(el);
+      if (info && info.seq > focusSeq && (now - info.ts) < 120) {
+        return true;
+      }
+    }
+    return false;
   }
 
   function describeEl(el) {
@@ -439,6 +514,7 @@ const String focusReparentTracerScript = r'''
   }
 
   document.addEventListener('focusin', (e) => {
+    drainMutations();
     const target = e.composedPath ? e.composedPath()[0] : e.target;
     if (
       target &&
@@ -446,6 +522,9 @@ const String focusReparentTracerScript = r'''
       target !== document.documentElement
     ) {
       tracer.lastFocused = target;
+      tracer.lastFocusedChain = collectElementChain(target);
+      tracer.eventSeq++;
+      focusedSeqByEl.set(target, tracer.eventSeq);
     }
   }, true);
 
@@ -459,15 +538,20 @@ const String focusReparentTracerScript = r'''
     ) {
       return;
     }
+    const blurChain = collectElementChain(target);
+    const focusChain =
+      target === tracer.lastFocused ? tracer.lastFocusedChain : [];
+    const combinedChain = blurChain.concat(focusChain);
     Promise.resolve().then(() => {
       if (tracer.explicitBlurDepth > 0) return;
+      drainMutations();
       const active = deepActiveElement();
       const droppedToBody = !active ||
         active === document.body ||
         active === document.documentElement;
       const detached = !target.isConnected;
-      const recentRemoval = (Date.now() - tracer.lastDomRemovalAt) < 120;
-      if (detached || (droppedToBody && recentRemoval)) {
+      const reparented = wasRemovedSinceFocus(target, combinedChain, Date.now());
+      if (detached || (droppedToBody && reparented)) {
         recordSilentBlur(
           target,
           detached ? 'blur_detached_element' : 'blur_after_dom_removal'
@@ -480,26 +564,34 @@ const String focusReparentTracerScript = r'''
     if (!root || typeof MutationObserver === 'undefined') return;
     try {
       const mo = new MutationObserver((records) => {
-        let removedAny = false;
-        for (const rec of records) {
-          if (rec.removedNodes && rec.removedNodes.length > 0) {
-            removedAny = true;
-            tracer.lastDomRemovalAt = Date.now();
-          }
-        }
-        if (!removedAny || tracer.explicitBlurDepth > 0) return;
+        const removedAnyElement = recordRemovedElements(records);
+        if (!removedAnyElement || tracer.explicitBlurDepth > 0) return;
         const prev = tracer.lastFocused;
         if (!prev) return;
         const active = deepActiveElement();
         const droppedToBody = !active ||
           active === document.body ||
           active === document.documentElement;
-        if (!prev.isConnected && droppedToBody) {
-          recordSilentBlur(prev, 'mutation_detached_active_element');
+        if (!droppedToBody) return;
+        const detached = !prev.isConnected;
+        const reparented = wasRemovedSinceFocus(
+          prev,
+          tracer.lastFocusedChain,
+          Date.now()
+        );
+        if (detached || reparented) {
+          recordSilentBlur(
+            prev,
+            detached
+              ? 'mutation_detached_active_element'
+              : 'mutation_reparented_active_element'
+          );
           tracer.lastFocused = null;
+          tracer.lastFocusedChain = [];
         }
       });
       mo.observe(root, { childList: true, subtree: true });
+      observers.push(mo);
     } catch (_) {}
   }
 

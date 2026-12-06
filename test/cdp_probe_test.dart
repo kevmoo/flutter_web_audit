@@ -1175,6 +1175,42 @@ void main() {
           ),
         );
       });
+
+      test('ignores unrelated text/sibling mutations on Tab wrap but catches '
+          'synchronous element and ancestor reparenting', () async {
+        const probeOptions = CdpProbeOptions(
+          allowPrivateIps: true,
+          timeout: Duration(seconds: 15),
+        );
+
+        final benignReport = await CdpProbe.run(
+          Uri.parse('http://127.0.0.1:${server.port}/benign-dom-churn'),
+          options: probeOptions,
+        );
+        expect(benignReport.a11y.silentReparentBlurCount, 0);
+        expect(
+          benignReport.findings,
+          isNot(contains(isAuditFinding(id: .probeSilentReparentBlur))),
+        );
+
+        final syncReparentReport = await CdpProbe.run(
+          Uri.parse('http://127.0.0.1:${server.port}/reparent-sync'),
+          options: probeOptions,
+        );
+        expect(
+          syncReparentReport.a11y.silentReparentBlurCount,
+          greaterThanOrEqualTo(1),
+        );
+
+        final ancestorReport = await CdpProbe.run(
+          Uri.parse('http://127.0.0.1:${server.port}/reparent-ancestor'),
+          options: probeOptions,
+        );
+        expect(
+          ancestorReport.a11y.silentReparentBlurCount,
+          greaterThanOrEqualTo(1),
+        );
+      });
     },
   );
 
@@ -1836,6 +1872,27 @@ void _handleMockRequest(HttpRequest request) {
       ..close();
     return;
   }
+  if (path == '/benign-dom-churn') {
+    request.response
+      ..headers.contentType = ContentType.html
+      ..write(_mockBenignDomChurnHtml)
+      ..close();
+    return;
+  }
+  if (path == '/reparent-sync') {
+    request.response
+      ..headers.contentType = ContentType.html
+      ..write(_mockSyncReparentHtml)
+      ..close();
+    return;
+  }
+  if (path == '/reparent-ancestor') {
+    request.response
+      ..headers.contentType = ContentType.html
+      ..write(_mockAncestorReparentHtml)
+      ..close();
+    return;
+  }
   request.response
     ..headers.contentType = ContentType.html
     ..headers.set(
@@ -1993,6 +2050,88 @@ const String _mockReparentBlurHtml = '''
             replacement.id = 'replaced';
             replacement.textContent = 'Replaced';
             holder.appendChild(replacement);
+          }
+        }, 10);
+      }, { once: true });
+    </script>
+  </body>
+</html>
+''';
+
+const String _mockBenignDomChurnHtml = '''
+<!doctype html>
+<html>
+  <body>
+    <flutter-view><canvas width="200" height="100"></canvas></flutter-view>
+    <div id="live-status">tick 0</div>
+    <div id="toast-host"><span id="toast">initial</span></div>
+    <button id="first-btn" aria-label="First">First</button>
+    <button id="last-btn" aria-label="Last">Last</button>
+    <script>
+      let tick = 0;
+      const status = document.getElementById('live-status');
+      const toastHost = document.getElementById('toast-host');
+      const lastBtn = document.getElementById('last-btn');
+      function churn() {
+        tick += 1;
+        status.textContent = 'tick ' + tick;
+        lastBtn.textContent = 'Last ' + tick;
+        const old = toastHost.firstChild;
+        if (old) toastHost.removeChild(old);
+        const next = document.createElement('span');
+        next.textContent = 'toast ' + tick;
+        toastHost.appendChild(next);
+      }
+      document.addEventListener('focusin', churn, true);
+      setInterval(churn, 20);
+    </script>
+  </body>
+</html>
+''';
+
+const String _mockSyncReparentHtml = '''
+<!doctype html>
+<html>
+  <body>
+    <flutter-view><canvas width="200" height="100"></canvas></flutter-view>
+    <div id="holder-a">
+      <button id="move-me" aria-label="Move Me">Move</button>
+    </div>
+    <div id="holder-b"></div>
+    <script>
+      const btn = document.getElementById('move-me');
+      btn.addEventListener('focus', () => {
+        setTimeout(() => {
+          const b = document.getElementById('holder-b');
+          if (btn.isConnected && b) {
+            b.appendChild(btn);
+          }
+        }, 10);
+      }, { once: true });
+    </script>
+  </body>
+</html>
+''';
+
+const String _mockAncestorReparentHtml = '''
+<!doctype html>
+<html>
+  <body>
+    <flutter-view><canvas width="200" height="100"></canvas></flutter-view>
+    <div id="holder-a">
+      <div id="wrapper">
+        <button id="nested-btn" aria-label="Nested">Nested</button>
+      </div>
+    </div>
+    <div id="holder-b"></div>
+    <script>
+      const btn = document.getElementById('nested-btn');
+      const wrapper = document.getElementById('wrapper');
+      btn.addEventListener('focus', () => {
+        setTimeout(() => {
+          const b = document.getElementById('holder-b');
+          if (wrapper.isConnected && b) {
+            b.appendChild(wrapper);
           }
         }, 10);
       }, { once: true });
