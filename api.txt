@@ -332,8 +332,9 @@ package:flutter_web_audit/flutter_web_audit.dart:
   FirebaseConfig (class extends Object, final):
     defaultHeaders (static const getter: List<Map<String, Object>> = [{'source': '**', 'headers': [{'key': 'Cache-Control', 'value': 'max-age=0, must-revalidate'}]}, {'source': '**/main.dart.*.{js,wasm,mjs}', 'headers': [{'key': 'Cache-Control', 'value': 'public, max-age=31536000, immutable'}]}, {'source': 'assets/**', 'headers': [{'key': 'Cache-Control', 'value': 'public, max-age=31536000, immutable'}]}, {'source': 'assets/@(AssetManifest.json|AssetManifest.bin|AssetManifest.bin.json|FontManifest.json|NOTICES)', 'headers': [{'key': 'Cache-Control', 'value': 'max-age=0, must-revalidate'}]}, {'source': '404.html', 'headers': [{'key': 'Cache-Control', 'value': 'max-age=0, must-revalidate'}]}])
     guardedSpaRewriteSource (static const getter: String = '!(/assets/**|/canvaskit/**|/icons/**|/main.dart.*)')
-    applyUpdates (static method: void Function(Map<String, Object?>, {bool addPredeploy = true, String filePath = 'firebase.json', bool wasm = true}))
-    configure (static method: void Function({required bool addPredeploy, required String filePath, bool wasm = true}))
+    applyUpdates (static method: void Function(Map<String, Object?>, {bool addPredeploy = true, String filePath = 'firebase.json', String? site, bool wasm = true}))
+    check (static method: bool Function({required bool addPredeploy, required String filePath, String? site, bool wasm = true}))
+    configure (static method: void Function({required bool addPredeploy, required String filePath, String? site, bool wasm = true}))
   FocusContrastSample (class extends Object, final):
     new (const constructor: FocusContrastSample Function({String ariaLabel = '', int changedPixelCount = 0, double? contrastRatio, String id = '', String role = '', String? skipReason, bool skipped = false, required String tag}))
     ariaLabel (getter: String)

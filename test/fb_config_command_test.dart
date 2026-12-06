@@ -203,4 +203,108 @@ void main() {
       );
     },
   );
+
+  test('fb-config --check audits without modifying disk and exits 1 when '
+      'updates are needed, 0 when up to date', () async {
+    final targetFile = '${d.sandbox}/firebase.json';
+    await d
+        .file(
+          'firebase.json',
+          jsonEncode(<String, Object?>{
+            'hosting': <String, Object?>{'public': 'build/web'},
+          }),
+        )
+        .create();
+    final originalText = File(targetFile).readAsStringSync();
+
+    final staleCheck = await TestProcess.start('dart', <String>[
+      'run',
+      'bin/flutter_web_audit.dart',
+      'fb-config',
+      '--file',
+      targetFile,
+      '--check',
+    ]);
+    await expectLater(
+      staleCheck.stdout,
+      emitsThrough(contains('needs updates')),
+    );
+    await staleCheck.shouldExit(1);
+    expect(File(targetFile).readAsStringSync(), originalText);
+
+    final apply = await TestProcess.start('dart', <String>[
+      'run',
+      'bin/flutter_web_audit.dart',
+      'fb-config',
+      '--file',
+      targetFile,
+    ]);
+    await apply.shouldExit(0);
+
+    final cleanCheck = await TestProcess.start('dart', <String>[
+      'run',
+      'bin/flutter_web_audit.dart',
+      'fb-config',
+      '--file',
+      targetFile,
+      '--check',
+    ]);
+    await expectLater(
+      cleanCheck.stdout,
+      emitsThrough('✅ $targetFile is up to date.'),
+    );
+    await cleanCheck.shouldExit(0);
+  });
+
+  test('fb-config exits 64 on unexpected positional arguments without '
+      'mutating files', () async {
+    final repoRoot = Directory.current.path;
+    final process = await TestProcess.start('dart', <String>[
+      '--packages=$repoRoot/.dart_tool/package_config.json',
+      '$repoRoot/bin/flutter_web_audit.dart',
+      'fb-config',
+      'some/firebase.json',
+    ], workingDirectory: d.sandbox);
+    await expectLater(
+      process.stderr,
+      emitsThrough(contains('Unexpected positional arguments')),
+    );
+    await process.shouldExit(64);
+    expect(File('${d.sandbox}/firebase.json').existsSync(), isFalse);
+  });
+
+  test('fb-config --site scopes updates to the named site only', () async {
+    final targetFile = '${d.sandbox}/firebase.json';
+    await d
+        .file(
+          'firebase.json',
+          jsonEncode(<String, Object?>{
+            'hosting': <Object?>[
+              <String, Object?>{'site': 'docs', 'public': 'docs/build'},
+              <String, Object?>{'site': 'app', 'public': 'build/web'},
+            ],
+          }),
+        )
+        .create();
+
+    final process = await TestProcess.start('dart', <String>[
+      'run',
+      'bin/flutter_web_audit.dart',
+      'fb-config',
+      '--file',
+      targetFile,
+      '--site',
+      'app',
+    ]);
+    await process.shouldExit(0);
+
+    final config =
+        jsonDecode(File(targetFile).readAsStringSync()) as Map<String, Object?>;
+    final hosting = config['hosting']! as List<Object?>;
+    expect(
+      (hosting[0]! as Map<String, Object?>).containsKey('headers'),
+      isFalse,
+    );
+    expect((hosting[1]! as Map<String, Object?>)['headers'], hasLength(5));
+  });
 }
