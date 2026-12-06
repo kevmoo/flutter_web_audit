@@ -88,6 +88,20 @@ const Duration _minChromeStartupTimeout = Duration(seconds: 30);
 Duration effectiveChromeStartupTimeout(Duration timeout) =>
     timeout > _minChromeStartupTimeout ? timeout : _minChromeStartupTimeout;
 
+/// Extra raster-worker settle delay before focus contrast screenshots when
+/// multi-threaded Skwasm runs on a software WebGL backend (e.g. SwiftShader).
+const Duration _skwasmSoftwareFocusSettle = Duration(milliseconds: 150);
+
+/// Returns the settle delay before capturing focus contrast screenshots.
+///
+/// Multi-threaded Skwasm rasterizes asynchronously on a Web Worker, so under
+/// software WebGL two main-thread `requestAnimationFrame` ticks can resolve
+/// before the worker posts the updated `ImageBitmap`.
+Duration effectiveFocusRasterSettle(RuntimeFingerprint runtime) =>
+    runtime.skwasmMultiThreaded == true && runtime.isSoftwareRenderer
+    ? _skwasmSoftwareFocusSettle
+    : Duration.zero;
+
 /// Tier 1 Chrome DevTools Protocol runtime, boot-timing, warm-cache, and
 /// public accessibility/IME probe engine.
 final class const CdpProbe({
@@ -344,7 +358,7 @@ final class const CdpProbe({
       perfMetrics: perfMetrics,
       skwasmLinearHeapBytes: runtime.skwasmLinearHeapBytes,
     );
-    final a11y = await _runA11yAudit(session);
+    final a11y = await _runA11yAudit(session, runtime: runtime);
     final href = _asNonEmptyString(rawFp['href']) ?? effectiveUri.toString();
     final landingServer = _extractLandingServerHeader(
       session.requests,
@@ -433,7 +447,10 @@ final class const CdpProbe({
     }
   }
 
-  Future<A11yProbeSummary> _runA11yAudit(ChromeCdpSession session) async {
+  Future<A11yProbeSummary> _runA11yAudit(
+    ChromeCdpSession session, {
+    required RuntimeFingerprint runtime,
+  }) async {
     await _safeEval(session, focusReparentTracerScript);
     final activation = await _activateSemantics(session);
     final axNodes = await _safeFullAxTree(session);
@@ -441,7 +458,11 @@ final class const CdpProbe({
     final focusableCount = _asIntOrNull(dom['focusableCount']) ?? 0;
 
     final focusSamples = options.a11yFocus
-        ? await _sampleFocusContrast(session, dom['focusableControls'])
+        ? await _sampleFocusContrast(
+            session,
+            dom['focusableControls'],
+            rasterSettle: effectiveFocusRasterSettle(runtime),
+          )
         : const <FocusContrastSample>[];
 
     final keyboardSteps = await _runKeyboardTraversal(session);
@@ -549,21 +570,36 @@ final class const CdpProbe({
     }
   }
 
+  static Future<void> _settleRaster(Duration delay) async {
+    if (delay > Duration.zero) {
+      await Future<void>.delayed(delay);
+    }
+  }
+
   Future<List<FocusContrastSample>> _sampleFocusContrast(
     ChromeCdpSession session,
-    Object? rawControls,
-  ) async {
-    final tabSamples = await _sampleFocusContrastViaTab(session);
+    Object? rawControls, {
+    required Duration rasterSettle,
+  }) async {
+    final tabSamples = await _sampleFocusContrastViaTab(
+      session,
+      rasterSettle: rasterSettle,
+    );
     if (tabSamples.isNotEmpty) {
       await _safeEval(session, focusResetScript);
       return tabSamples;
     }
-    return _sampleFocusContrastViaDomFocus(session, rawControls);
+    return _sampleFocusContrastViaDomFocus(
+      session,
+      rawControls,
+      rasterSettle: rasterSettle,
+    );
   }
 
   Future<List<FocusContrastSample>> _sampleFocusContrastViaTab(
-    ChromeCdpSession session,
-  ) async {
+    ChromeCdpSession session, {
+    required Duration rasterSettle,
+  }) async {
     await _safeEval(session, focusResetScript);
     final samples = <FocusContrastSample>[];
     final seenKeys = <String>{};
@@ -590,7 +626,11 @@ final class const CdpProbe({
         needsTab = true;
         continue;
       }
-      final outcome = await _measureFocusedControlAndTabOff(session, focused);
+      final outcome = await _measureFocusedControlAndTabOff(
+        session,
+        focused,
+        rasterSettle: rasterSettle,
+      );
       samples.add(outcome.sample);
       needsTab = outcome.needsFreshTab;
     }
@@ -625,8 +665,9 @@ final class const CdpProbe({
   Future<({FocusContrastSample sample, bool needsFreshTab})>
   _measureFocusedControlAndTabOff(
     ChromeCdpSession session,
-    Map<Object?, Object?> focused,
-  ) async {
+    Map<Object?, Object?> focused, {
+    required Duration rasterSettle,
+  }) async {
     final tag = _asNonEmptyString(focused['tag']) ?? 'unknown';
     final id = _asNonEmptyString(focused['id']) ?? '';
     final role = _asNonEmptyString(focused['role']) ?? '';
@@ -646,6 +687,7 @@ final class const CdpProbe({
       );
     }
     try {
+      await _settleRaster(rasterSettle);
       final focusedPng = await session.captureScreenshot(clip: clip);
       await _dispatchTabKey(session);
       final unfocus = await _verifyUnfocusedAfterTab(session, focused, clip);
@@ -662,6 +704,7 @@ final class const CdpProbe({
           needsFreshTab: unfocus.usedBlur,
         );
       }
+      await _settleRaster(rasterSettle);
       final unfocusedPng = await session.captureScreenshot(clip: clip);
       final diff = computePngFocusContrast(unfocusedPng, focusedPng);
       if (diff == null) {
@@ -760,14 +803,21 @@ final class const CdpProbe({
 
   Future<List<FocusContrastSample>> _sampleFocusContrastViaDomFocus(
     ChromeCdpSession session,
-    Object? rawControls,
-  ) async {
+    Object? rawControls, {
+    required Duration rasterSettle,
+  }) async {
     if (rawControls is! List<Object?> || rawControls.isEmpty) {
       return const <FocusContrastSample>[];
     }
     final samples = <FocusContrastSample>[];
     for (final raw in rawControls.take(12).whereType<Map<Object?, Object?>>()) {
-      samples.add(await _sampleSingleFocusControl(session, raw));
+      samples.add(
+        await _sampleSingleFocusControl(
+          session,
+          raw,
+          rasterSettle: rasterSettle,
+        ),
+      );
     }
     await _safeEval(session, focusResetScript);
     return samples;
@@ -775,8 +825,9 @@ final class const CdpProbe({
 
   Future<FocusContrastSample> _sampleSingleFocusControl(
     ChromeCdpSession session,
-    Map<Object?, Object?> control,
-  ) async {
+    Map<Object?, Object?> control, {
+    required Duration rasterSettle,
+  }) async {
     final index = _asIntOrNull(control['index']) ?? -1;
     final tag = _asNonEmptyString(control['tag']) ?? 'unknown';
     final id = _asNonEmptyString(control['id']) ?? '';
@@ -812,6 +863,7 @@ final class const CdpProbe({
         );
       }
 
+      await _settleRaster(rasterSettle);
       final beforePng = await session.captureScreenshot(clip: clip);
       final afterState = await _evalMap(
         session,
@@ -836,6 +888,7 @@ final class const CdpProbe({
         );
       }
 
+      await _settleRaster(rasterSettle);
       final afterPng = await session.captureScreenshot(clip: clip);
       // Pure-Dart PNG decode avoids injecting `data:` images into the page,
       // preventing strict `img-src` CSP errors.
