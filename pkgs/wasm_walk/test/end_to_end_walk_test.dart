@@ -486,14 +486,17 @@ console.log(JSON.stringify({ bootSnap, actionSnap }));
 
         final actionJson =
             jsonDecode(actionReportOut.toString()) as Map<String, Object?>;
-        expect(
-          actionJson['hitFunctions'] as int,
-          lessThan(bootJson['hitFunctions'] as int),
-        );
         expect(actionJson['newlyHitProbes'] as int, greaterThan(0));
 
         final actionFunctions = (actionJson['functions'] as List<Object?>)
             .cast<Map<String, Object?>>();
+        // Verify in-place __cov reset cleared Epoch 1 hits before Epoch 2.
+        final hotFnAction = actionFunctions.firstWhere(
+          (f) => (f['symbolName'] as String).contains('usedHotBranch'),
+        );
+        expect(hotFnAction['functionHit'], isFalse);
+        expect(hotFnAction['hitBytes'], 0);
+
         final deferredActionSummary = actionFunctions.firstWhere(
           (f) => (f['symbolName'] as String).contains('deferredAction'),
         );
