@@ -1,0 +1,29 @@
+name: flutter_web_perf
+description: >-
+  CLI to automate compiling, serving, and profiling Flutter Web applications
+  with Perfetto traces, V8 CPU profiles, and Wasm disassembly.
+version: 0.1.0-wip
+publish_to: none
+repository: https://github.com/kevmoo/flutter_web_tools/tree/main/pkgs/flutter_web_perf
+resolution: workspace
+
+environment:
+  sdk: ^3.13.0
+
+executables:
+  flutter_web_perf:
+
+dependencies:
+  args: ^2.4.0
+  http: ^1.1.0
+  io: ^1.0.4
+  mustache_template: ^2.0.0
+  path: ^1.9.1
+  shelf: ^1.4.1
+  shelf_static: ^1.1.2
+  source_maps: ^0.10.12
+  webkit_inspection_protocol: ^1.2.0
+
+dev_dependencies:
+  dart_flutter_team_lints: ^3.5.0
+  test: ^1.24.0

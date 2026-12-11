@@ -1,6 +1,8 @@
 # https://dart.dev/tools/private-files
 # Created by `dart pub`
 .dart_tool/
+pkgs/**/build/
+pkgs/flutter_web_perf/out/
 tool/**/.dart_tool/
 tool/**/build/
 tool/**/results/

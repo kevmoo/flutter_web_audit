@@ -1,0 +1,27 @@
+name: flutter_web_audit
+description: CLI and library to audit and configure HTTP caching headers for Flutter web deployments.
+publish_to: none
+version: 0.0.2-wip
+repository: https://github.com/kevmoo/flutter_web_tools/tree/main/pkgs/flutter_web_audit
+resolution: workspace
+
+environment:
+  sdk: ^3.13.0
+
+executables:
+  flutter_web_audit:
+
+# Add regular dependencies here.
+dependencies:
+  args: ^2.7.0
+  http: ^1.6.0
+  path: ^1.9.1
+  stack_trace: ^1.12.1
+  webkit_inspection_protocol: ^1.2.1
+
+dev_dependencies:
+  api_summary: ^1.1.0
+  dart_flutter_team_lints: ^3.0.0
+  test: ^1.25.6
+  test_descriptor: ^2.0.2
+  test_process: ^2.1.1

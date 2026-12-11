@@ -27,10 +27,26 @@ jobs:
         name: Install dependencies
         run: dart pub get
       - name: Check formatting
-        run: dart format --output=none --set-exit-if-changed bin lib test
+        run: |
+          dart format --output=none --set-exit-if-changed \
+            pkgs/flutter_web_audit/bin \
+            pkgs/flutter_web_audit/lib \
+            pkgs/flutter_web_audit/test \
+            pkgs/flutter_web_perf/bin \
+            pkgs/flutter_web_perf/lib \
+            pkgs/flutter_web_perf/test \
+            pkgs/flutter_web_perf/tool \
+            pkgs/wasm_walk/bin \
+            pkgs/wasm_walk/lib/wasm_walk.dart \
+            pkgs/wasm_walk/lib/src/*.dart \
+            pkgs/wasm_walk/test
         if: always() && steps.install.outcome == 'success'
       - name: Analyze code
-        run: dart analyze --fatal-infos
+        run: >-
+          dart analyze --fatal-infos
+          pkgs/flutter_web_audit
+          pkgs/flutter_web_perf
+          pkgs/wasm_walk
         if: always() && steps.install.outcome == 'success'
 
   test:
@@ -43,13 +59,26 @@ jobs:
         sdk: ['3.13', dev]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
       - uses: dart-lang/setup-dart@65eb853c7ba17dde3be364c3d2858773e7144260
         with:
           sdk: ${{ matrix.sdk }}
       - id: install
         name: Install dependencies
         run: dart pub get
-      - run: dart test -p vm
+      - name: Test flutter_web_audit
+        working-directory: pkgs/flutter_web_audit
+        run: dart test -p vm
+        if: always() && steps.install.outcome == 'success'
+      - name: Test flutter_web_perf
+        working-directory: pkgs/flutter_web_perf
+        run: dart test -p vm --exclude-tags e2e
+        if: always() && steps.install.outcome == 'success'
+      - name: Test wasm_walk
+        working-directory: pkgs/wasm_walk
+        run: dart test -p vm --timeout 30s
         if: always() && steps.install.outcome == 'success'
 
   content_hash_check:

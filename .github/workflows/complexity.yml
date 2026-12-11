@@ -23,6 +23,11 @@ jobs:
       - name: Run Complexity Scanner
         uses: kevmoo/analytica.dart/packages/cognitive_complexity@main
         with:
+          targets: >-
+            pkgs/flutter_web_audit/lib
+            pkgs/flutter_web_perf/lib
+            pkgs/wasm_walk/lib/wasm_walk.dart
+            pkgs/wasm_walk/lib/src/*.dart
           diff-base: origin/${{ github.base_ref }}
           fail-threshold: 15
           fail-on-increase: true
