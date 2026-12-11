@@ -12,7 +12,7 @@ dependencies:
   args: ^2.7.0
   crypto: ^3.0.6
   flutter_web_audit:
-    path: ../..
+    path: ../../pkgs/flutter_web_audit
   http: ^1.6.0
   path: ^1.9.1
   shelf: ^1.4.2

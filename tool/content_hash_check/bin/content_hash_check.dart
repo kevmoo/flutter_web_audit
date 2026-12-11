@@ -241,11 +241,15 @@ Directory? _toolRootFrom(Directory start) {
 }
 
 bool _isAuditRepoRoot(Directory dir) {
+  final pkgPubspec = File(
+    p.join(dir.path, 'pkgs', 'flutter_web_audit', 'pubspec.yaml'),
+  );
+  if (pkgPubspec.existsSync()) return true;
   final pubspec = File(p.join(dir.path, 'pubspec.yaml'));
   if (!pubspec.existsSync()) return false;
   try {
     return RegExp(
-      r'^name:\s*flutter_web_audit\s*$',
+      r'^name:\s*(?:flutter_web_audit|flutter_web_tools_workspace)\s*$',
       multiLine: true,
     ).hasMatch(pubspec.readAsStringSync());
   } on FileSystemException {

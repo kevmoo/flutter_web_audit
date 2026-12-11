@@ -3,6 +3,7 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:test/test.dart';
 import 'package:test_descriptor/test_descriptor.dart' as d;
@@ -258,10 +259,11 @@ void main() {
 
   test('fb-config exits 64 on unexpected positional arguments without '
       'mutating files', () async {
-    final repoRoot = Directory.current.path;
+    final packageRoot = Directory.current.path;
+    final packageConfig = (await Isolate.packageConfig)!;
     final process = await TestProcess.start('dart', <String>[
-      '--packages=$repoRoot/.dart_tool/package_config.json',
-      '$repoRoot/bin/flutter_web_audit.dart',
+      '--packages=${packageConfig.toFilePath()}',
+      '$packageRoot/bin/flutter_web_audit.dart',
       'fb-config',
       'some/firebase.json',
     ], workingDirectory: d.sandbox);
